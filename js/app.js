@@ -866,12 +866,15 @@ document.addEventListener('input', e => { if (e.target.matches && e.target.match
 
 // 卡片上的簡評：預設最多 3 行；真的被截斷時才出現「展開全文」，點了在原地展開（不會打開編輯面板）
 const quoteRO = 'ResizeObserver' in window ? new ResizeObserver(entries => {
+  // 先全部量完再一起改 class，避免每改一個就逼瀏覽器重排一次（幾百則簡評時會差好幾秒）
+  const todo = [];
   for (const e of entries) {
     const span = e.target;
-    if (!span.isConnected) { quoteRO.unobserve(span); continue; }   // 重畫後移除的就不再觀察
+    if (!span.isConnected) { quoteRO.unobserve(span); continue; }
     const q = span.closest('.quote');
-    if (q && !q.classList.contains('open')) q.classList.toggle('clamped', span.scrollHeight > span.clientHeight + 1);
+    if (q && !q.classList.contains('open')) todo.push([q, span.scrollHeight > span.clientHeight + 1]);
   }
+  for (const [q, c] of todo) q.classList.toggle('clamped', c);
 }) : null;
 function quoteEl(lead, text) {
   const span = h('span', {}, text);
