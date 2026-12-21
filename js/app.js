@@ -83,6 +83,7 @@ const ui = {
 };
 let cfg = LS.get('cfg', { token: '', repo: 'alex86106pig/media-list-data' });
 const params = new URLSearchParams(location.search);
+const APP_VERSION = document.querySelector('meta[name="version"]')?.content || '?';
 const LOCAL_MODE = params.has('local');
 // 沒有 token = 訪客唯讀；?readonly 可強制用唯讀畫面看（測試用）
 const READONLY = params.has('readonly') || (!LOCAL_MODE && !cfg.token);
@@ -190,6 +191,7 @@ async function boot() {
 }
 
 function buildChrome() {
+  $('#brand').title = `v${APP_VERSION}` + (READONLY ? '' : '（名稱可在設定修改）');
   const tabs = $('#viewTabs');
   tabs.replaceChildren(...VIEWS.map(v => h('button', {
     class: 'tab' + (ui.view === v.key ? ' active' : ''), dataset: { view: v.key },
@@ -1097,7 +1099,8 @@ function openSettings() {
       h('button', { class: 'btn ghost sm', onclick: exportJSON }, '下載備份（JSON）'),
       h('button', { class: 'btn ghost sm', onclick: openSetup }, '更換 token / repo'),
       h('button', { class: 'btn ghost sm', onclick: async () => { if ('caches' in window) await caches.delete('ml-covers-v1'); location.reload(); } }, '清除圖片快取')),
-    h('p', { class: 'muted' }, `資料 repo：${store.repo}　共 ${store.items.length} 部`)));
+    h('p', { class: 'muted' }, `資料 repo：${store.repo}　共 ${store.items.length} 部`),
+    h('p', { class: 'muted' }, `網頁版本 v${APP_VERSION}　`, h('a', { href: 'https://github.com/alex86106pig/media-list/blob/main/CHANGELOG.md', target: '_blank', rel: 'noopener' }, '更新紀錄'))));
 }
 
 function exportJSON() {
