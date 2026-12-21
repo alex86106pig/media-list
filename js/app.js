@@ -102,6 +102,22 @@ const people = () => PERSON_KEYS.map(person);
 const pname = key => person(key).name;
 const avatar = (p, size = 'sm') => imgEl(p.avatar, 'avatar ' + size, p.name.slice(0, 1));
 
+// 防偷看：自己還沒評分的作品，先遮住對方的評分與簡評（只是畫面遮罩，不是加密）
+const me = () => { const m = LS.get('me', null); return PERSON_KEYS.includes(m) ? m : null; };
+const blindOn = () => !!me() && !LS.get('blindOff', false);
+const peekSet = new Set(LS.get('peek', []));
+function isHidden(it, key) {
+  if (!blindOn() || key === me()) return false;
+  if (isNum(it[me() + 'Score'])) return false;
+  return !peekSet.has(it.id);
+}
+// 待評分：我還沒評，且已看完或對方已經評了
+const isTodo = it => { const m = me(); if (!m || isNum(it[m + 'Score'])) return false; return it.status === '已看完' || PERSON_KEYS.some(k => k !== m && isNum(it[k + 'Score'])); };
+function peek(id) { peekSet.add(id); LS.set('peek', [...peekSet]); }
+const ownerOf = k => PERSON_KEYS.find(p => k.startsWith(p));
+const orderedPeople = () => { const m = me(); return m ? [person(m), ...people().filter(p => p.key !== m)] : people(); };
+const lockTag = (p, text = '已評') => h('span', { class: 'locked', title: `你還沒評分，先隱藏${p.name}的評分與簡評` }, avatar(p, 'xs'), '🔒 ' + text);
+
 // 顏色
 const colorOf = (list, v) => (store.settings.optionColors && store.settings.optionColors[list] && store.settings.optionColors[list][v]) || autoColor(v);
 const optPill = (list, v) => v ? h('span', { class: 'pill c-' + colorOf(list, v) }, v) : null;
@@ -121,6 +137,7 @@ async function boot() {
     await store.load();
     setSync(LOCAL_MODE ? 'local' : 'ok');
     render();
+    if (LS.get('me', undefined) === undefined) openWhoAmI(true);
   } catch (e) {
     setSync('error', e);
     if (e.status === 401 || e.status === 404) { toast(`讀取失敗（${e.status}）：請檢查 token 與 repo 名稱`); openSetup(); }
@@ -137,6 +154,7 @@ function buildChrome() {
     onclick: () => { ui.view = v.key; LS.set('view', v.key); buildChrome(); render(); },
   }, v.label)));
   $('#btnSettings').onclick = openSettings;
+  $('#btnMe').onclick = () => store ? openWhoAmI(false) : openSetup();
   $('#quickAdd').onsubmit = onQuickAdd;
   $('#backdrop').onclick = closeDrawer;
   document.onkeydown = e => {
@@ -177,8 +195,10 @@ function filtered() {
     if (f.category && it.category !== f.category) return false;
     if (f.origin && it.origin !== f.origin) return false;
     if (f.tag && !(it.tags || []).includes(f.tag)) return false;
+    if (f.todo && me() && !isTodo(it)) return false;
     if (q) {
-      const hay = [it.title, it.xuNote, it.zhuNote, it.notes, it.season, ...(it.tags || [])].join(' ').toLowerCase();
+      const notes = PERSON_KEYS.filter(k => !isHidden(it, k)).map(k => it[k + 'Note']);
+      const hay = [it.title, ...notes, it.notes, it.season, ...(it.tags || [])].join(' ').toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -186,6 +206,7 @@ function filtered() {
 }
 
 function sortVal(it, key) {
+  if (/^(xu|zhu)(Score|Tier|Note)$/.test(key) && isHidden(it, ownerOf(key))) return null;   // 遮住的不參與排序，免得從順序猜到
   switch (key) {
     case 'hours': return hours(it) ?? null;
     case 'premiere': return premiereKey(it.premiere) || null;
@@ -222,14 +243,21 @@ function renderFilters() {
     id: 'fSearch', type: 'search', placeholder: '搜尋名稱、簡評、標籤（/）', value: f.q,
     oninput: debounce(e => { f.q = e.target.value; LS.set('filter', f); renderMain(); updateCount(); }, 150),
   });
-  const any = f.q || f.status.length || f.category || f.origin || f.tag;
+  const any = f.q || f.status.length || f.category || f.origin || f.tag || f.todo;
+  const m = me();
+  const todoN = m ? store.items.filter(isTodo).length : 0;
+  const todo = m ? h('button', {
+    class: 'chip todo' + (f.todo ? ' on' : ''), title: '已看完或對方已評、但我還沒評分',
+    onclick: () => { f.todo = !f.todo; save(); },
+  }, `✍ ${pname(m)}待評分 ${todoN}`) : null;
   put($('#filters'),
     search,
+    todo,
     h('div', { class: 'chips' }, chips),
     sel('category', '全部類別', opts('category')),
     sel('origin', '全部產地', opts('origin')),
     sel('tag', '全部標籤', opts('tags')),
-    any ? h('button', { class: 'btn ghost sm', onclick: () => { ui.filter = { q: '', status: [], category: '', origin: '', tag: '' }; LS.set('filter', ui.filter); render(); } }, '清除篩選') : null,
+    any ? h('button', { class: 'btn ghost sm', onclick: () => { ui.filter = { q: '', status: [], category: '', origin: '', tag: '', todo: false }; LS.set('filter', ui.filter); render(); } }, '清除篩選') : null,
     h('span', { class: 'count', id: 'fCount' }, `${filtered().length} / ${store.items.length} 部`),
   );
 }
@@ -240,6 +268,8 @@ function render() {
   if (!store) return;
   setTiers(store.settings.tiers);
   fillStatusSelect();
+  const m = me();
+  put($('#btnMe'), m ? [avatar(person(m), 'xs'), person(m).name, blindOn() ? ' 🔒' : ''] : '我是誰？');
   renderFilters();
   renderMain();
 }
@@ -267,10 +297,19 @@ function cardBody(it, keys) {
       case 'tags': if (it.tags && it.tags.length) tags = h('div', { class: 'tags' }, it.tags.map(t => optPill('tags', t))); break;
       case 'xuScore': case 'zhuScore': {
         if (!isNum(it[k])) break;
-        scores.push(h('span', { class: 'score' }, avatar(person(k.replace('Score', '')), 'xs'), h('b', {}, it[k]), tierBadge(it[k])));
+        const p = person(ownerOf(k));
+        if (isHidden(it, p.key)) { scores.push(lockTag(p)); break; }
+        scores.push(h('span', { class: 'score' }, avatar(p, 'xs'), h('b', {}, it[k]), tierBadge(it[k])));
         break;
       }
-      case 'xuNote': case 'zhuNote': if (it[k]) notes.push(h('div', { class: 'quote' }, avatar(person(k.replace('Note', '')), 'xs'), h('span', {}, it[k]))); break;
+      case 'xuNote': case 'zhuNote': {
+        if (!it[k]) break;
+        const p = person(ownerOf(k));
+        notes.push(isHidden(it, p.key)
+          ? h('div', { class: 'quote' }, avatar(p, 'xs'), h('span', { class: 'locked' }, '🔒 簡評先隱藏'))
+          : h('div', { class: 'quote' }, avatar(p, 'xs'), h('span', {}, it[k])));
+        break;
+      }
       case 'notes': if (it.notes) notes.push(h('div', { class: 'quote' }, h('span', {}, '📝 ' + it.notes))); break;
     }
   }
@@ -323,9 +362,15 @@ function tableRow(it, cols, tpl, top) {
       case 'category': case 'origin': case 'popularity': return optPill(c.key, it[c.key]) || '';
       case 'tags': return h('span', { class: 'tags' }, (it.tags || []).map(t => optPill('tags', t)));
       case 'hours': { const v = hours(it); return v == null ? '' : v + ' h'; }
-      case 'xuScore': case 'zhuScore': return isNum(it[c.key]) ? h('span', { class: 'score-cell' }, h('b', {}, it[c.key]), ' ', tierBadge(it[c.key])) : '';
-      case 'xuTier': return isNum(it.xuScore) ? tierBadge(it.xuScore) : '';
-      case 'zhuTier': return isNum(it.zhuScore) ? tierBadge(it.zhuScore) : '';
+      case 'xuScore': case 'zhuScore': case 'xuTier': case 'zhuTier': {
+        const pk = ownerOf(c.key); const sc = it[pk + 'Score'];
+        if (!isNum(sc)) return '';
+        if (isHidden(it, pk)) return h('span', { class: 'locked' }, '🔒');
+        return c.key.endsWith('Tier') ? tierBadge(sc) : h('span', { class: 'score-cell' }, h('b', {}, sc), ' ', tierBadge(sc));
+      }
+      case 'xuNote': case 'zhuNote':
+        if (!it[c.key]) return '';
+        return isHidden(it, ownerOf(c.key)) ? h('span', { class: 'locked' }, '🔒 先隱藏') : it[c.key];
       default: return it[c.key] ?? '';
     }
   };
@@ -333,7 +378,7 @@ function tableRow(it, cols, tpl, top) {
   return h('div', {
     class: 'trow', style: { gridTemplateColumns: tpl, top: top + 'px' },
     onclick: () => openDrawer(it.id),
-  }, cols.map(c => h('div', { class: 'td' + (c.num ? ' num' : '') + (noteCls.includes(c.key) ? ' note' : ''), title: noteCls.includes(c.key) ? (it[c.key] || '') : null }, cell(c))));
+  }, cols.map(c => h('div', { class: 'td' + (c.num ? ' num' : '') + (noteCls.includes(c.key) ? ' note' : ''), title: noteCls.includes(c.key) && !(c.key !== 'notes' && isHidden(it, ownerOf(c.key))) ? (it[c.key] || '') : null }, cell(c))));
 }
 
 // 欄位設定：表格存「隱藏哪些欄」，卡片檢視存「顯示哪些欄位」；存在這台裝置
@@ -433,7 +478,8 @@ function renderTier() {
   const scope = ui.tierScope;
   const tiers = getTiers();
   const list = filtered().filter(it => scope === 'all' ? true : scope === 'movie' ? MOVIE_CATS.includes(it.category) : !MOVIE_CATS.includes(it.category));
-  const rated = list.filter(it => isNum(it[key])).sort((a, b) => b[key] - a[key]);
+  const rated = list.filter(it => isNum(it[key]) && !isHidden(it, p)).sort((a, b) => b[key] - a[key]);
+  const hiddenCount = list.filter(it => isNum(it[key]) && isHidden(it, p)).length;
   const unrated = list.filter(it => !isNum(it[key]) && it.status === '已看完');
   const rule = tiers.map((t, i) => i === tiers.length - 1 ? `其餘 ${t.label}` : `≥${t.min} ${t.label}`).join('、');
   const toolbar = h('div', { class: 'view-toolbar' },
@@ -448,7 +494,10 @@ function renderTier() {
       h('div', { class: 'tier-items' }, items.length ? items.map(it => h('div', { class: 'tier-item', title: `${it.title}（${it[key]}）`, onclick: () => openDrawer(it.id) },
         coverEl(it, 'poster'), h('span', { class: 'tier-score' }, it[key]), h('div', { class: 'tier-name' }, it.title))) : h('span', { class: 'muted' }, '—')));
   });
-  return h('div', { class: 'tier-view' }, toolbar, h('div', { class: 'tiers' }, rows),
+  const hiddenNote = hiddenCount ? h('div', { class: 'note-box lock-note' },
+    `🔒 還有 ${hiddenCount} 部${pname(p)}評過、但你（${pname(me())}）還沒評分的作品，先不顯示。`,
+    h('button', { class: 'btn ghost sm', onclick: () => { ui.filter.todo = true; LS.set('filter', ui.filter); render(); } }, '去補評分')) : null;
+  return h('div', { class: 'tier-view' }, toolbar, hiddenNote, h('div', { class: 'tiers' }, rows),
     unrated.length ? h('div', { class: 'unrated' }, h('b', {}, `已看完但${pname(p)}還沒評分（${unrated.length}）：`),
       unrated.map(it => h('button', { class: 'chip', onclick: () => openDrawer(it.id) }, it.title))) : null);
 }
@@ -463,7 +512,7 @@ function renderTimeline() {
     if (!byYear.has(y)) byYear.set(y, []);
     byYear.get(y).push(it);
   }
-  const avg = (arr, k) => { const v = arr.map(x => x[k]).filter(isNum); return v.length ? (v.reduce((a, b) => a + b, 0) / v.length).toFixed(1) : '—'; };
+  const avg = (arr, k) => { const v = arr.filter(x => !isHidden(x, ownerOf(k))).map(x => x[k]).filter(isNum); return v.length ? (v.reduce((a, b) => a + b, 0) / v.length).toFixed(1) : '—'; };
   const years = [...byYear].map(([y, items]) => {
     const hrs = items.reduce((a, it) => a + (hours(it) || 0), 0);
     const months = new Map();
@@ -552,8 +601,12 @@ function refreshDrawer() {
     type: 'button', class: `chip c-${colorOf('tags', t)}` + ((it.tags || []).includes(t) ? ' on' : ''),
     onclick: () => { const cur = store.items.find(x => x.id === it.id).tags || []; set('tags', cur.includes(t) ? cur.filter(x => x !== t) : [...cur, t]); refreshDrawer(); },
   }, t)));
-  const scoreBlock = p => h('div', { class: 'person' },
-    h('div', { class: 'person-head' }, avatar(p, 'md'), h('b', {}, p.name), tierBadge(it[p.key + 'Score'])),
+  const scoreBlock = p => isHidden(it, p.key) ? h('div', { class: 'person locked-block' },
+    h('div', { class: 'person-head' }, avatar(p, 'md'), h('b', {}, p.name), h('span', { class: 'locked' }, '🔒')),
+    h('p', {}, isNum(it[p.key + 'Score']) || it[p.key + 'Note'] ? `${p.name}已經評分了。` : `${p.name}還沒評分。`),
+    h('p', { class: 'muted' }, '你先填自己的評分，存好後就會顯示。'),
+    h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { peek(it.id); refreshDrawer(); renderMain(); } }, '還是要看')) : h('div', { class: 'person' + (p.key === me() ? ' mine' : '') },
+    h('div', { class: 'person-head' }, avatar(p, 'md'), h('b', {}, p.name), p.key === me() ? h('span', { class: 'muted' }, '（我）') : null, tierBadge(it[p.key + 'Score'])),
     field('評分（0–10）', num(p.key + 'Score', { min: 0, max: 10, step: 0.5 })),
     field('簡評', h('textarea', { rows: 2, onchange: e => set(p.key + 'Note', e.target.value.trim()) }, it[p.key + 'Note'] || '')));
   const hrs = hours(it);
@@ -581,7 +634,7 @@ function refreshDrawer() {
         field('觀看日期', date('startDate')),
         field('看完日期', date('endDate'))),
       field('標籤', tagBox),
-      h('div', { class: 'grid2' }, people().map(scoreBlock)),
+      h('div', { class: 'grid2' }, orderedPeople().map(scoreBlock)),
       field('備註', h('textarea', { rows: 3, onchange: e => set('notes', e.target.value.trim()) }, it.notes || '')),
       h('div', { class: 'drawer-foot' },
         h('span', { class: 'muted' }, it.tmdb ? `TMDB ${it.tmdb}` : it.anilist ? `AniList ${it.anilist}` : '', it.updatedAt ? ` · 更新 ${new Date(it.updatedAt).toLocaleString('zh-TW')}` : ''),
@@ -721,6 +774,26 @@ function openSetup() {
         LS.set('cfg', cfg); location.reload();
       },
     }, '儲存並連接'))));
+}
+
+// ---------------- 我是誰 / 防偷看 ----------------
+function openWhoAmI(first) {
+  const blind = h('input', { type: 'checkbox', checked: !LS.get('blindOff', false) });
+  const choose = key => {
+    LS.set('me', key || 'none');
+    LS.set('blindOff', !blind.checked);
+    closeModal(); render(); if (ui.editingId) refreshDrawer();
+    toast(key ? `已設定：我是${pname(key)}` : '已設定：不指定');
+  };
+  openModal(first ? '你是誰？' : '我是誰／防偷看', h('div', { class: 'whoami' },
+    h('p', {}, '選好之後會記在這台裝置。'),
+    h('div', { class: 'who-btns' }, people().map(p => h('button', { class: 'who-btn' + (me() === p.key ? ' on' : ''), onclick: () => choose(p.key) }, avatar(p, 'lg'), h('b', {}, p.name)))),
+    h('label', { class: 'blind-opt' }, blind, ' 防偷看：自己還沒評分的作品，先隱藏對方的評分和簡評'),
+    h('p', { class: 'muted' }, '評完分後就會自動顯示；想先看也可以在作品裡按「還是要看」。這只是畫面遮罩，資料本身兩人都讀得到。'),
+    h('div', { class: 'row end' },
+      h('button', { class: 'btn ghost sm', onclick: () => choose(null) }, '不指定（全部顯示）'),
+      me() ? h('button', { class: 'btn primary sm', onclick: () => choose(me()) }, '儲存') : null,
+      peekSet.size ? h('button', { class: 'btn ghost sm', onclick: () => { peekSet.clear(); LS.set('peek', []); closeModal(); render(); toast('已重新隱藏偷看過的作品'); } }, `重新隱藏已偷看的（${peekSet.size}）`) : null)));
 }
 
 // ---------------- 設定 ----------------

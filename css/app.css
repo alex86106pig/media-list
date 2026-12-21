@@ -281,3 +281,17 @@ select.colored, .color-sel { color: var(--c); font-weight: 600; background: colo
 .person-edit .col input { width: 100%; }
 .modal-body { overflow-x: hidden; }
 .te-row input, .opt-row input, .opt-row select { width: 100%; min-width: 0; }
+
+/* 防偷看 */
+.locked { color: var(--muted); font-size: 12px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.locked-block { border: 1px dashed var(--line); background: transparent; }
+.locked-block p { margin: 0; font-size: 13px; }
+.person.mine { outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent); }
+.chip.todo { --c: #e5484d; border-color: color-mix(in srgb, var(--c) 45%, transparent); color: var(--c); font-weight: 600; }
+.chip.todo.on { color: #fff; }
+.lock-note { margin: 0 14px 8px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.me-btn { display: inline-flex; align-items: center; gap: 5px; }
+.who-btns { display: flex; gap: 14px; justify-content: center; margin: 10px 0 16px; }
+.who-btn { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 26px; border: 2px solid var(--line); border-radius: 14px; background: var(--panel2); cursor: pointer; font-size: 16px; }
+.who-btn.on, .who-btn:hover { border-color: var(--accent); }
+.blind-opt { display: flex; gap: 8px; align-items: center; font-weight: 600; }
