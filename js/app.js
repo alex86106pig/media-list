@@ -182,11 +182,13 @@ async function boot() {
     await store.load();
     setSync(READONLY ? 'readonly' : LOCAL_MODE ? 'local' : 'ok');
     render();
+    if (!READONLY && store.pendingCount) { toast(`上次有 ${store.pendingCount} 筆修改沒存成功，正在補存…`); store.save(); }
     if (!READONLY && LS.get('me', undefined) === undefined) openWhoAmI(true);
   } catch (e) {
     setSync('error', e);
     if (READONLY) toast('讀取失敗：資料 repo 可能還沒公開');
-    else if (e.status === 401 || e.status === 404) { toast(`讀取失敗（${e.status}）：請檢查 token 與 repo 名稱`); openSetup(); }
+    else if (e.status === 401) openSetup('expired');
+    else if (e.status === 404) { toast('讀取失敗（404）：請檢查 token 權限與 repo 名稱'); openSetup(); }
     else toast('讀取失敗，顯示上次的快取資料');
   }
   window.addEventListener('focus', debounce(() => store.refreshIfChanged().then(c => c && toast('已載入對方的更新')).catch(() => {}), 500));
@@ -220,8 +222,17 @@ function fillStatusSelect() {
   sel.onchange = () => LS.set('qaStatus', sel.value);
 }
 
+let tokenWarned = false;
 function setSync(state, err) {
   const el = $('#syncStatus');
+  if (state === 'error' && err && (err.status === 401 || err.status === 403) && !READONLY) {
+    const expired = err.status === 401;
+    el.textContent = expired ? '⚠ token 失效' : '⚠ 沒有寫入權限'; el.className = 'sync err';
+    el.title = (expired ? 'GitHub token 已過期或失效' : 'token 沒有寫入資料 repo 的權限') + '；修改都還留在這台裝置，點一下更新 token';
+    el.onclick = () => openSetup(expired ? 'expired' : 'forbidden');
+    if (!tokenWarned) { tokenWarned = true; openSetup(expired ? 'expired' : 'forbidden'); }
+    return;
+  }
   const map = { loading: ['同步中…', ''], ok: ['✓ 已同步', 'ok'], dirty: ['● 未儲存', 'dirty'], saving: ['儲存中…', 'dirty'], error: ['⚠ 儲存失敗', 'err'], local: ['本機測試模式', 'dirty'], readonly: ['👀 唯讀', ''] };
   const [t, c] = map[state] || ['', ''];
   el.textContent = t; el.className = 'sync ' + c;
@@ -383,8 +394,33 @@ function render() {
   const m = me();
   if (READONLY) $('#btnMe').hidden = true;
   else put($('#btnMe'), m ? [avatar(person(m), 'xs'), person(m).name, blindOn() ? ' 🔒' : ''] : '我是誰？');
+  renderNotice();
   renderFilters();
   renderMain();
+}
+
+// 網頁上方的提醒條：token 快到期／已過期；還沒填到期日時提示一次
+function renderNotice() {
+  let el = $('#notice');
+  if (!el) { el = h('div', { id: 'notice' }); $('#filters').before(el); }
+  const msg = (() => {
+    if (READONLY || LOCAL_MODE || !cfg.token) return null;
+    if (LS.get('noticeSnooze', '') === todayISO()) return null;
+    if (cfg.expires) {
+      const days = Math.round((new Date(cfg.expires + 'T00:00:00') - new Date(todayISO() + 'T00:00:00')) / 86400000);
+      if (days < 0) return ['err', `🔑 GitHub token 已在 ${cfg.expires} 過期，現在不能存檔。`];
+      if (days <= 14) return ['warn', `🔑 GitHub token ${days === 0 ? '今天' : `再 ${days} 天`}到期（${cfg.expires}），到期後就不能存檔，記得先換新的。`];
+      return null;
+    }
+    if (!LS.get('expiryHintDone', false)) return ['info', '🔑 可以在「更新 token」裡填上 GitHub token 的到期日，到期前 14 天會提醒你。'];
+    return null;
+  })();
+  if (!msg) { el.replaceChildren(); el.className = ''; return; }
+  const [kind, text] = msg;
+  el.className = 'notice ' + kind;
+  put(el, h('span', {}, text),
+    h('button', { class: 'btn sm primary', onclick: () => openSetup() }, '更新 token'),
+    h('button', { class: 'btn sm ghost', onclick: () => { if (kind === 'info') LS.set('expiryHintDone', true); else LS.set('noticeSnooze', todayISO()); renderNotice(); } }, kind === 'info' ? '知道了' : '今天先不提醒'));
 }
 function renderMain() {
   const main = $('#main');
@@ -1226,10 +1262,17 @@ function openModal(title, body, cls = '') {
 }
 function closeModal() { $('#modalHost').replaceChildren(); }
 
-function openSetup() {
-  const token = h('input', { type: 'password', value: cfg.token, placeholder: 'github_pat_…', autocomplete: 'off' });
+function openSetup(reason) {
+  const token = h('input', { type: 'password', value: reason ? '' : cfg.token, placeholder: 'github_pat_…', autocomplete: 'off' });
   const repo = h('input', { type: 'text', value: cfg.repo, placeholder: '帳號/repo 名稱' });
-  openModal('連接資料庫（GitHub）', h('div', { class: 'setup' },
+  const expires = h('input', { type: 'date', value: reason ? '' : (cfg.expires || '') });
+  const pend = store && store.pendingCount;
+  const why = {
+    expired: 'GitHub token 已過期或失效，所以讀不到或存不了資料。照下面步驟產生一組新的貼上就好。',
+    forbidden: '這組 token 沒有寫入資料 repo 的權限（Contents 要選 Read and write）。',
+  }[reason];
+  openModal(reason ? '更新 GitHub token' : '連接資料庫（GitHub）', h('div', { class: 'setup' },
+    why ? h('div', { class: 'note-box err' }, why, pend ? ` 這台裝置還有 ${pend} 筆修改沒存上去，換好 token 後會自動補存，不會不見。` : '') : null,
     h('p', {}, '沒有 token 只能看、不能改。要編輯的人每台裝置填一次 token，之後會記在這個瀏覽器。'),
     h('ol', {},
       h('li', {}, 'GitHub → Settings → Developer settings → Personal access tokens → ', h('b', {}, 'Fine-grained tokens'), ' → Generate new token'),
@@ -1237,12 +1280,15 @@ function openSetup() {
       h('li', {}, 'Permissions → Repository permissions → ', h('b', {}, 'Contents：Read and write')),
       h('li', {}, '產生後複製，貼到下面')),
     h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'Token'), token),
+    h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'Token 到期日（選填）'), expires,
+      h('small', { class: 'muted' }, '產生 token 時 GitHub 會顯示「Expires on …」，照著填；到期前 14 天網頁會提醒你。選 No expiration 就留空。')),
     h('label', { class: 'field' }, h('span', { class: 'flabel' }, '資料 repo'), repo),
     h('p', { class: 'muted' }, 'Token 只存在這台裝置的瀏覽器裡，不會上傳到其他地方。共用電腦請勿使用。'),
     h('div', { class: 'row end' }, h('button', {
       class: 'btn primary', onclick: () => {
-        cfg = { token: token.value.trim(), repo: repo.value.trim() };
-        LS.set('cfg', cfg); location.reload();
+        if (!token.value.trim()) return toast('請貼上 token');
+        cfg = { token: token.value.trim(), repo: repo.value.trim(), expires: expires.value || '' };
+        LS.set('cfg', cfg); LS.set('noticeSnooze', ''); location.reload();
       },
     }, '儲存並連接'))));
 }
@@ -1378,9 +1424,9 @@ function openSettings() {
     h('h4', {}, '資料'),
     h('div', { class: 'row' },
       h('button', { class: 'btn ghost sm', onclick: exportJSON }, '下載備份（JSON）'),
-      h('button', { class: 'btn ghost sm', onclick: openSetup }, '更換 token / repo'),
+      h('button', { class: 'btn ghost sm', onclick: () => openSetup() }, '更換 token / repo'),
       h('button', { class: 'btn ghost sm', onclick: async () => { if ('caches' in window) await caches.delete('ml-covers-v1'); location.reload(); } }, '清除圖片快取')),
-    h('p', { class: 'muted' }, `資料 repo：${store.repo}　共 ${store.items.length} 部`),
+    h('p', { class: 'muted' }, `資料 repo：${store.repo}　共 ${store.items.length} 部　Token 到期日：${cfg.expires || '未填'}`),
     h('p', { class: 'muted' }, `網頁版本 v${APP_VERSION}　`, h('a', { href: 'https://github.com/alex86106pig/media-list/blob/main/CHANGELOG.md', target: '_blank', rel: 'noopener' }, '更新紀錄'))));
 }
 

@@ -26,6 +26,7 @@ export class Store {
   }
 
   get readonly() { return this.mode === 'public'; }
+  get pendingCount() { return this.changed.size + (this.settingsChanged ? 1 : 0); }
 
   headers(extra) {
     return {
@@ -55,13 +56,19 @@ export class Store {
   loadCache() {
     try {
       const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
-      if (c && c.repo === this.repo && c.data) { this.data = normalize(c.data); this.sha = c.sha; return true; }
+      if (c && c.repo === this.repo && c.data) {
+        this.data = normalize(c.data); this.sha = c.sha;
+        // 上次沒存成功的修改（例如 token 過期）也一起還原，之後載入時會合併、補存
+        for (const id of c.changed || []) this.changed.add(id);
+        if (c.settingsChanged) this.settingsChanged = true;
+        return true;
+      }
     } catch { /* ignore */ }
     return false;
   }
 
   saveCache() {
-    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ repo: this.repo, sha: this.sha, data: this.data })); } catch { /* 容量滿就算了 */ }
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ repo: this.repo, sha: this.sha, data: this.data, changed: [...this.changed], settingsChanged: this.settingsChanged })); } catch { /* 容量滿就算了 */ }
   }
 
   async fetchRemote() {

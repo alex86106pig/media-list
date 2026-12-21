@@ -478,3 +478,10 @@ textarea.autogrow { resize: vertical; overflow: hidden; min-height: 54px; }
   .yt-cand .col { grid-column: 1 / -1; flex-direction: row; justify-content: flex-end; }
   .drawer-body > .themes-sec { order: 2; }
 }
+
+/* ---------- 提醒條 ---------- */
+.notice { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 14px; font-size: 13px; border-bottom: 1px solid var(--line); }
+.notice span { flex: 1; min-width: 200px; }
+.notice.warn { background: color-mix(in srgb, #e2a336 18%, var(--panel)); }
+.notice.err { background: color-mix(in srgb, var(--danger) 20%, var(--panel)); }
+.notice.info { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
