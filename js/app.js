@@ -91,9 +91,9 @@ const READONLY = params.has('readonly') || (!LOCAL_MODE && !cfg.token);
 // ---- 檢視設定（排序、顯示欄位）：這台裝置的自訂 > 共用預設（存在資料檔，所有人含唯讀訪客）> 內建 ----
 const VIEW_NAMES = { table: '表格', board: '看板', gallery: '封面牆', timeline: '回憶錄' };
 const BUILTIN_VIEW = {
-  table: { sort: [{ key: 'updatedAt', dir: -1 }], hidden: DEFAULT_HIDDEN },
+  table: { sort: [{ key: 'updatedAt', dir: -1 }], hidden: DEFAULT_HIDDEN, colW: {} },
   board: { sort: [{ key: 'updatedAt', dir: -1 }], fields: DEFAULT_CARD_FIELDS.board },
-  gallery: { sort: [{ key: 'updatedAt', dir: -1 }], fields: DEFAULT_CARD_FIELDS.gallery },
+  gallery: { sort: [{ key: 'updatedAt', dir: -1 }], fields: DEFAULT_CARD_FIELDS.gallery, cardW: 160, layout: 'v' },
   timeline: { fields: DEFAULT_CARD_FIELDS.timeline },
 };
 const normSort = v => (Array.isArray(v) ? v : v && v.key ? [v] : []).filter(x => x && x.key).map(x => ({ key: x.key, dir: x.dir < 0 ? -1 : 1 }));
@@ -116,12 +116,15 @@ function viewOpt(v, k) {
   return BUILTIN_VIEW[v][k];
 }
 function setViewLocal(v, k, val) { const l = localView(v); if (val === undefined) delete l[k]; else l[k] = val; LS.set('view.' + v, l); }
-const isCustom = (v, k) => localView(v)[k] !== undefined;
-function saveShared(v, k) {
+const isCustom = (v, k) => [].concat(k).some(x => localView(v)[x] !== undefined);
+const DISPLAY_KEYS = { table: ['hidden', 'colW'], gallery: ['fields', 'cardW', 'layout'], board: ['fields'], timeline: ['fields'] };
+function saveShared(v, keys) {
+  keys = [].concat(keys);
   const all = { ...(store.settings.viewDefaults || {}) };
-  all[v] = { ...(all[v] || {}), [k]: viewOpt(v, k) };
+  all[v] = { ...(all[v] || {}) };
+  for (const k of keys) all[v][k] = viewOpt(v, k);
   store.setSettings({ viewDefaults: all });
-  setViewLocal(v, k, undefined);
+  for (const k of keys) setViewLocal(v, k, undefined);
   toast('已存成所有人的預設');
 }
 const sortView = () => (BUILTIN_VIEW[ui.view] && BUILTIN_VIEW[ui.view].sort ? ui.view : 'table');
@@ -293,16 +296,17 @@ function sortBtn(view) {
 }
 
 // 共用預設的說明與按鈕（排序、欄位設定視窗共用）
-function sharedFooter(view, k, rerender) {
-  const custom = isCustom(view, k);
+function sharedFooter(view, k, rerender, what) {
+  const keys = [].concat(k);
+  const custom = isCustom(view, keys);
   return [
-    h('p', { class: 'muted' }, custom
+    h('p', { class: 'muted' }, what ? `「存成所有人的預設」會一起存：${what}。` : '', custom
       ? '目前是這台裝置自己的設定，只有你看得到。'
-      : (sharedView(view)[k] !== undefined ? '目前用的是共用預設。' : '目前用的是內建預設。'),
+      : (keys.some(x => sharedView(view)[x] !== undefined) ? '目前用的是共用預設。' : '目前用的是內建預設。'),
       READONLY ? '' : '按「存成所有人的預設」後，所有人（包含用網址打開的唯讀訪客）都會用這個設定；各自之後再改只影響自己的裝置。'),
     h('div', { class: 'row end' },
-      custom ? h('button', { class: 'btn ghost sm', onclick: () => { setViewLocal(view, k, undefined); renderMain(); rerender(); } }, '恢復共用預設') : null,
-      READONLY ? null : h('button', { class: 'btn primary sm', onclick: () => { saveShared(view, k); renderMain(); rerender(); } }, '存成所有人的預設')),
+      custom ? h('button', { class: 'btn ghost sm', onclick: () => { keys.forEach(x => setViewLocal(view, x, undefined)); renderMain(); rerender(); } }, '恢復共用預設') : null,
+      READONLY ? null : h('button', { class: 'btn primary sm', onclick: () => { saveShared(view, keys); renderMain(); rerender(); } }, '存成所有人的預設')),
   ];
 }
 
@@ -390,7 +394,7 @@ function renderMain() {
 }
 function renderEmpty(msg) { $('#main').replaceChildren(h('div', { class: 'empty' }, msg)); }
 
-const fieldsBtn = view => h('button', { class: 'btn ghost sm', onclick: () => openFieldPicker(view) }, '⚙ 顯示欄位', isCustom(view, view === 'table' ? 'hidden' : 'fields') ? ' •' : '');
+const fieldsBtn = view => h('button', { class: 'btn ghost sm fields-btn', onclick: () => openFieldPicker(view) }, '⚙ 顯示設定', isCustom(view, DISPLAY_KEYS[view]) ? ' •' : '');
 
 // 卡片內容：依該檢視設定的欄位組出來
 function cardBody(it, keys) {
@@ -471,11 +475,36 @@ function renderTable() {
   if (isMobile()) return renderMobileList();
   const sort = curSort('table');
   const hidden = hiddenCols();
+  const colW = { ...(viewOpt('table', 'colW') || {}) };
   const cols = COLUMNS.filter(c => !hidden.includes(c.key));
   const rows = sorted(filtered());
-  const width = cols.reduce((a, c) => a + c.w, 0);
-  const tpl = cols.map(c => c.w + 'px').join(' ');
-  const head = h('div', { class: 'trow thead', style: { gridTemplateColumns: tpl, width: width + 'px' } },
+  const wOf = c => colW[c.key] || c.w;
+  const tpl = 'var(--tpl)';
+  const applyW = () => {
+    wrap.style.setProperty('--tpl', cols.map(c => wOf(c) + 'px').join(' '));
+    wrap.style.setProperty('--tw', cols.reduce((a, c) => a + wOf(c), 0) + 'px');
+  };
+  // 拖曳表頭右緣調整欄寬；雙擊恢復預設寬度
+  const resizer = c => {
+    if (c.key === 'cover') return null;
+    const el = h('span', { class: 'col-rs', title: '拖曳調整欄寬（雙擊恢復）' });
+    el.addEventListener('click', e => e.stopPropagation());
+    el.addEventListener('dblclick', e => { e.stopPropagation(); delete colW[c.key]; applyW(); setViewLocal('table', 'colW', { ...colW }); });
+    el.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation();
+      const x0 = e.clientX, w0 = wOf(c);
+      el.setPointerCapture(e.pointerId); el.classList.add('on');
+      const move = ev => { colW[c.key] = Math.max(44, Math.min(800, Math.round(w0 + ev.clientX - x0))); applyW(); };
+      const up = () => {
+        el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.classList.remove('on');
+        setViewLocal('table', 'colW', { ...colW });
+        const fb = document.querySelector('.view-table .fields-btn'); if (fb) fb.replaceWith(fieldsBtn('table'));
+      };
+      el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
+    });
+    return el;
+  };
+  const head = h('div', { class: 'trow thead', style: { gridTemplateColumns: tpl, width: 'var(--tw)' } },
     cols.map(c => h('div', {
       class: 'th' + (c.num ? ' num' : '') + (sort.some(r => r.key === c.key) ? ' sorted' : ''),
       onclick: c.sort === null ? null : () => {
@@ -483,10 +512,11 @@ function renderTable() {
         setSort(sort[0].key === c.key ? [{ ...sort[0], dir: -sort[0].dir }, ...sort.slice(1)]
           : [{ key: c.key, dir: c.num ? -1 : 1 }, ...sort.filter(r => r.key !== c.key)].slice(0, 5), 'table');
       },
-    }, labelOf(c), (() => { const i = sort.findIndex(r => r.key === c.key); return i < 0 ? '' : (sort[i].dir > 0 ? ' ▲' : ' ▼') + (sort.length > 1 ? i + 1 : ''); })())));
-  const body = h('div', { class: 'tbody', style: { height: rows.length * ROW_H + 'px', width: width + 'px' } });
+    }, h('span', { class: 'th-t' }, labelOf(c), (() => { const i = sort.findIndex(r => r.key === c.key); return i < 0 ? '' : (sort[i].dir > 0 ? ' ▲' : ' ▼') + (sort.length > 1 ? i + 1 : ''); })()), resizer(c))));
+  const body = h('div', { class: 'tbody', style: { height: rows.length * ROW_H + 'px', width: 'var(--tw)' } });
   const wrap = h('div', { class: 'table-wrap' }, head, body);
-  const toolbar = h('div', { class: 'view-toolbar' }, sortBtn('table'), fieldsBtn('table'), h('span', { class: 'hint' }, READONLY ? '點列看詳細；點欄名排序' : '點列開啟編輯；狀態可直接切換；點欄名排序'));
+  applyW();
+  const toolbar = h('div', { class: 'view-toolbar' }, sortBtn('table'), fieldsBtn('table'), h('span', { class: 'hint' }, READONLY ? '點列看詳細；點欄名排序；拖曳欄名右緣調寬' : '點列開啟編輯；點欄名排序；拖曳欄名右緣調寬'));
   let lastRange = '';
   const draw = () => {
     const top = wrap.scrollTop - ROW_H;
@@ -537,7 +567,8 @@ function tableRow(it, cols, tpl, top) {
 
 // 欄位設定：表格存「隱藏哪些欄」，卡片檢視存「顯示哪些欄位」
 function openFieldPicker(view) {
-  const k = view === 'table' ? 'hidden' : 'fields';
+  const k = DISPLAY_KEYS[view];
+  const WHAT = { table: '顯示哪些欄位、欄寬', gallery: '顯示哪些欄位、版面、卡片寬度', board: '顯示哪些欄位', timeline: '顯示哪些欄位' };
   const body = h('div', {});
   const draw = () => {
     let picker;
@@ -560,10 +591,14 @@ function openFieldPicker(view) {
           },
         }), ' ', labelOf(f))));
     }
-    put(body, picker, sharedFooter(view, k, draw));
+    const extra = view === 'table'
+      ? (Object.keys(viewOpt('table', 'colW') || {}).length ? h('div', { class: 'row' }, h('span', { class: 'muted' }, '欄寬：拖曳表格欄名右緣調整。'),
+          h('button', { class: 'btn ghost sm', onclick: () => { setViewLocal('table', 'colW', {}); renderMain(); draw(); } }, '欄寬全部恢復預設')) : h('p', { class: 'muted' }, '欄寬：拖曳表格欄名右緣調整，雙擊恢復。'))
+      : view === 'gallery' ? galleryControls(() => { renderMain(); draw(); }) : null;
+    put(body, h('h4', { class: 'mh' }, '顯示欄位'), picker, extra ? [h('h4', { class: 'mh' }, view === 'table' ? '欄寬' : '版面'), extra] : null, sharedFooter(view, k, draw, WHAT[view]));
   };
   draw();
-  openModal(`${VIEW_NAMES[view]}：顯示欄位`, body);
+  openModal(`${VIEW_NAMES[view]}：顯示設定`, body);
 }
 
 // ----- 看板（拖曳換狀態） -----
@@ -575,7 +610,7 @@ function renderBoard() {
   const cols = [...groups, ''].map(g => {
     const items = list.filter(it => (it[group] || '') === g);
     if (g === '' && !items.length) return null;
-    const col = h('div', { class: 'bcol', dataset: { group: g } },
+    const col = h('div', { class: 'bcol' + (g ? ' c-' + colorOf(group, g) : ''), dataset: { group: g } },
       h('div', { class: 'bhead' }, g ? optPill(group, g) : h('b', { class: 'muted' }, '未分類'), h('span', {}, items.length)),
       h('div', { class: 'bcards' }, items.map(it => boardCard(it, keys, group))));
     col.addEventListener('dragover', e => { e.preventDefault(); col.classList.add('over'); });
@@ -617,13 +652,34 @@ function boardCard(it, keys, group) {
 }
 
 // ----- 封面牆 -----
+// 封面牆的版面（直式／橫式）與卡片寬度；拖曳時直接改 CSS 變數，不重畫
+const GW = { v: [120, 360], h: [260, 560] };
+function galleryControls(after) {
+  const layout = viewOpt('gallery', 'layout') === 'h' ? 'h' : 'v';
+  const [mn, mx] = GW[layout];
+  const w = Math.max(mn, Math.min(mx, Number(viewOpt('gallery', 'cardW')) || 160));
+  const out = h('span', { class: 'muted gw-out' }, w + 'px');
+  const range = h('input', {
+    type: 'range', min: mn, max: mx, step: 10, value: w, class: 'gw-range', title: '卡片寬度',
+    oninput: e => { document.querySelectorAll('.gallery').forEach(g => g.style.setProperty('--cw', e.target.value + 'px')); out.textContent = e.target.value + 'px'; },
+    onchange: e => { setViewLocal('gallery', 'cardW', Number(e.target.value)); after && after(); },
+  });
+  const seg = (v, label) => h('button', {
+    class: 'btn sm ' + (layout === v ? 'primary' : 'ghost'),
+    onclick: () => { if (layout === v) return; setViewLocal('gallery', 'layout', v); setViewLocal('gallery', 'cardW', v === 'h' ? 340 : 160); renderMain(); after && after(); },
+  }, label);
+  return h('span', { class: 'gw' }, seg('v', '▯ 直式'), seg('h', '▭ 橫式'), h('span', { class: 'muted' }, '寬度'), range, out);
+}
+
 function renderGallery() {
   const list = sorted(filtered(), curSort('gallery'));
   const keys = cardFields('gallery');
-  const grid = h('div', { class: 'gallery' }, list.map(it => h('div', { class: 'gcard', onclick: () => openDrawer(it.id) },
+  const layout = viewOpt('gallery', 'layout') === 'h' ? 'h' : 'v';
+  const cw = Math.max(GW[layout][0], Math.min(GW[layout][1], Number(viewOpt('gallery', 'cardW')) || 160));
+  const grid = h('div', { class: 'gallery ' + layout, style: { '--cw': cw + 'px' } }, list.map(it => h('div', { class: 'gcard', onclick: () => openDrawer(it.id) },
     coverEl(it, 'poster'),
     h('div', { class: 'gmeta' }, h('div', { class: 'gtitle' }, it.title), cardBody(it, keys)))));
-  return h('div', { class: 'gallery-view' }, h('div', { class: 'view-toolbar' }, sortBtn('gallery'), fieldsBtn('gallery')), grid, list.length ? null : h('div', { class: 'empty' }, '沒有符合的作品'));
+  return h('div', { class: 'gallery-view' }, h('div', { class: 'view-toolbar' }, sortBtn('gallery'), fieldsBtn('gallery'), h('span', { class: 'sep' }), galleryControls(() => {})), grid, list.length ? null : h('div', { class: 'empty' }, '沒有符合的作品'));
 }
 
 // ----- Tier List -----
