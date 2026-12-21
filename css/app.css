@@ -502,3 +502,8 @@ textarea.autogrow { resize: vertical; overflow: hidden; min-height: 54px; }
 .notice.warn { background: color-mix(in srgb, #e2a336 18%, var(--panel)); }
 .notice.err { background: color-mix(in srgb, var(--danger) 20%, var(--panel)); }
 .notice.info { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+
+/* ---------- 心得 ---------- */
+.review-mark { color: var(--accent); font-size: 12px; white-space: nowrap; font-weight: 600; }
+.review-input { min-height: 110px; }
+.view-review { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); }

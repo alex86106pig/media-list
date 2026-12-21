@@ -259,7 +259,7 @@ function filtered() {
     if (f.tag && !(it.tags || []).includes(f.tag)) return false;
     if (f.todo && me() && !isTodo(it)) return false;
     if (q) {
-      const notes = PERSON_KEYS.filter(k => !isHidden(it, k)).map(k => it[k + 'Note']);
+      const notes = PERSON_KEYS.filter(k => !isHidden(it, k)).flatMap(k => [it[k + 'Note'], it[k + 'Review']]);
       const hay = [it.title, ...notes, it.notes, it.season, ...(it.tags || [])].join(' ').toLowerCase();
       if (!hay.includes(q)) return false;
     }
@@ -468,11 +468,12 @@ function cardBody(it, keys) {
         break;
       }
       case 'xuNote': case 'zhuNote': {
-        if (!it[k]) break;
         const p = person(ownerOf(k));
+        const rv = it[p.key + 'Review'];
+        if (!it[k] && !rv) break;
         notes.push(isHidden(it, p.key)
           ? h('div', { class: 'quote' }, avatar(p, 'xs'), h('span', { class: 'locked' }, '🔒 簡評先隱藏'))
-          : quoteEl(avatar(p, 'xs'), it[k]));
+          : quoteEl(avatar(p, 'xs'), it[k] || '', rv ? reviewMark() : null));
         break;
       }
       case 'notes': if (it.notes) notes.push(quoteEl(h('span', {}, '📝'), it.notes)); break;
@@ -604,9 +605,12 @@ function tableRow(it, cols, tpl, top) {
         if (isHidden(it, pk)) return h('span', { class: 'locked' }, '🔒');
         return c.key.endsWith('Tier') ? tierBadge(sc) : scoreView(sc, 30);
       }
-      case 'xuNote': case 'zhuNote':
-        if (!it[c.key]) return '';
-        return isHidden(it, ownerOf(c.key)) ? h('span', { class: 'locked' }, '🔒 先隱藏') : it[c.key];
+      case 'xuNote': case 'zhuNote': {
+        const pk = ownerOf(c.key), rv = it[pk + 'Review'];
+        if (!it[c.key] && !rv) return '';
+        if (isHidden(it, pk)) return h('span', { class: 'locked' }, '🔒 先隱藏');
+        return rv ? h('span', {}, it[c.key] || '', reviewMark()) : it[c.key];
+      }
       default: return it[c.key] ?? '';
     }
   };
@@ -874,12 +878,13 @@ function refreshDrawer() {
   }, t)));
   const scoreBlock = p => isHidden(it, p.key) ? h('div', { class: 'person locked-block' },
     h('div', { class: 'person-head' }, avatar(p, 'md'), h('b', {}, p.name), h('span', { class: 'locked' }, '🔒')),
-    h('p', {}, isNum(it[p.key + 'Score']) || it[p.key + 'Note'] ? `${p.name}已經評分了。` : `${p.name}還沒評分。`),
+    h('p', {}, isNum(it[p.key + 'Score']) || it[p.key + 'Note'] || it[p.key + 'Review'] ? `${p.name}已經評分了。` : `${p.name}還沒評分。`),
     h('p', { class: 'muted' }, '你先填自己的評分，存好後就會顯示。'),
     h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { peek(it.id); refreshDrawer(); renderMain(); } }, '還是要看')) : h('div', { class: 'person' + (p.key === me() ? ' mine' : '') },
     h('div', { class: 'person-head' }, avatar(p, 'md'), h('b', {}, p.name), p.key === me() ? h('span', { class: 'muted' }, '（我）') : null, h('span', { class: 'grow' }), scoreView(it[p.key + 'Score'], 40)),
     field('評分（0–10）', num(p.key + 'Score', { min: 0, max: 10, step: 0.5 })),
-    field('簡評', h('textarea', { rows: 2, class: 'autogrow', onchange: e => set(p.key + 'Note', e.target.value.trim()) }, it[p.key + 'Note'] || '')));
+    field('簡評', h('textarea', { rows: 2, class: 'autogrow', onchange: e => set(p.key + 'Note', e.target.value.trim()) }, it[p.key + 'Note'] || '')),
+    field('心得', h('textarea', { rows: 5, class: 'autogrow review-input', placeholder: '想說的比較多寫這裡，可以寫很長；表格和卡片只顯示簡評', onchange: e => set(p.key + 'Review', e.target.value.trim()) }, it[p.key + 'Review'] || '')));
   const hrs = hours(it);
   const themeBox = themeEditor(it, d);
   const coverBox = h('div', { class: 'cover-edit' }, coverEl(it, 'poster big'),
@@ -931,8 +936,11 @@ const quoteRO = 'ResizeObserver' in window ? new ResizeObserver(entries => {
   }
   for (const [q, c] of todo) q.classList.toggle('clamped', c);
 }) : null;
-function quoteEl(lead, text) {
-  const span = h('span', {}, text);
+// 有寫長篇心得的標記（點開作品看全文）
+const reviewMark = () => h('span', { class: 'review-mark', title: '有寫心得，打開作品看全文' }, ' 📖 心得');
+
+function quoteEl(lead, text, extra) {
+  const span = h('span', {}, text, extra || null);
   const more = h('button', { type: 'button', class: 'quote-more' }, '展開全文 ▾');
   const q = h('div', { class: 'quote' }, lead, h('div', { class: 'quote-body' }, span, more));
   more.onclick = e => {
@@ -963,7 +971,8 @@ function viewDrawer(it, d) {
       h('div', { class: 'grid2 scores-sec' }, people().map(p => h('div', { class: 'person' },
         h('div', { class: 'person-head' }, avatar(p, 'md'), h('b', {}, p.name), h('span', { class: 'grow' }),
           isNum(it[p.key + 'Score']) ? scoreView(it[p.key + 'Score'], 40) : h('span', { class: 'muted' }, '還沒評分')),
-        it[p.key + 'Note'] ? h('p', { class: 'view-note' }, it[p.key + 'Note']) : null))),
+        it[p.key + 'Note'] ? h('p', { class: 'view-note' }, it[p.key + 'Note']) : null,
+        it[p.key + 'Review'] ? h('div', { class: 'view-review' }, h('span', { class: 'flabel' }, '📖 心得'), h('p', { class: 'view-note' }, it[p.key + 'Review'])) : null))),
       themesOf(it).length ? h('div', { class: 'field' }, h('span', { class: 'flabel' }, '🎵 主題曲'),
         h('ul', { class: 'theme-list' }, themesOf(it).map(t => h('li', {}, h('b', {}, t.kind || '主題曲'), ' ', t.title || '', t.artist ? h('span', { class: 'muted' }, ' · ' + t.artist) : null)))) : null,
       it.notes ? h('div', { class: 'field' }, h('span', { class: 'flabel' }, '備註'), h('p', { class: 'view-note' }, it.notes)) : null));
