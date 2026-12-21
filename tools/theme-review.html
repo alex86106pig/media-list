@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>主題曲批次審核</title>
+<style>
+  :root { color-scheme: dark; --bg: #111114; --panel: #1a1a1f; --line: #2c2c34; --muted: #9a9aa6; --accent: #6e8bff; }
+  body { margin: 0; background: var(--bg); color: #ececf1; font: 14px/1.5 system-ui, "Microsoft JhengHei", sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; background: #16161a; border-bottom: 1px solid var(--line); padding: 10px 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  header b { font-size: 16px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 12px 16px 80px; }
+  .item { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  .item h3 { margin: 0 0 2px; font-size: 15px; }
+  .meta { color: var(--muted); font-size: 12px; }
+  .row { margin-top: 8px; }
+  .row > .lbl { font-weight: 600; font-size: 13px; margin-bottom: 4px; }
+  .opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px; }
+  label.opt { display: grid; grid-template-columns: 18px 96px 1fr; gap: 6px; align-items: start; border: 1px solid var(--line); border-radius: 8px; padding: 5px; cursor: pointer; }
+  label.opt:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  label.opt img { width: 96px; aspect-ratio: 16/9; object-fit: cover; border-radius: 4px; background: #24242b; }
+  label.opt .t { font-size: 12px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  label.opt .c { font-size: 11px; color: var(--muted); }
+  label.none { display: flex; gap: 6px; align-items: center; border: 1px dashed var(--line); border-radius: 8px; padding: 5px 10px; cursor: pointer; color: var(--muted); }
+  label.none:has(input:checked) { border-color: #e5484d; color: #ff8a8e; }
+  .custom { display: flex; gap: 6px; margin-top: 4px; }
+  .custom input { flex: 1; background: #24242b; border: 1px solid var(--line); color: inherit; border-radius: 6px; padding: 4px 8px; }
+  a { color: var(--accent); }
+  button, select { background: #24242b; color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #0b0b10; font-weight: 600; }
+  .tag { display: inline-block; font-size: 11px; border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; margin-left: 4px; color: var(--muted); }
+  .tag.ok { color: var(--accent); border-color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <b>主題曲批次審核</b>
+  <span id="count" class="meta"></span>
+  <select id="filter"><option value="all">全部</option><option value="on">只看有選的</option><option value="off">只看沒選的</option></select>
+  <span style="flex:1"></span>
+  <span class="meta">選好後按匯出，存成 theme-selection.json</span>
+  <button class="primary" id="export">匯出</button>
+</header>
+<main id="list">載入中…</main>
+<script>
+const KEY = 'themeReview.sel';
+const $ = (t, p = {}, ...k) => { const e = document.createElement(t); for (const [a, v] of Object.entries(p)) a.startsWith('on') ? e[a] = v : a === 'class' ? e.className = v : e.setAttribute(a, v); e.append(...k.flat().filter(x => x != null)); return e; };
+const views = n => n == null ? '' : n >= 1e8 ? (n / 1e8).toFixed(1) + ' 億' : n >= 1e4 ? Math.round(n / 1e4) + ' 萬' : String(n);
+const dur = s => s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '';
+const official = ch => / - Topic$|vevo$|official|公式|チャンネル|channel/i.test(ch);
+let data = [], sel = JSON.parse(localStorage.getItem(KEY) || 'null');
+
+function defaults() {
+  const s = {};
+  for (const it of data) it.rows.forEach((r, i) => {
+    const k = it.itemId + '|' + i;
+    const on = r.options.length && r.kind !== '片尾曲' && it.category !== '實境秀';
+    s[k] = on ? { v: r.options[0].id } : { v: '' };
+  });
+  return s;
+}
+function save() { localStorage.setItem(KEY, JSON.stringify(sel)); count(); }
+function count() {
+  const n = Object.values(sel).filter(x => x.v).length;
+  document.getElementById('count').textContent = `${data.length} 部、已選 ${n} 首`;
+}
+function render() {
+  const f = document.getElementById('filter').value;
+  const list = document.getElementById('list'); list.replaceChildren();
+  for (const it of data) {
+    const any = it.rows.some((r, i) => sel[it.itemId + '|' + i]?.v);
+    if (f === 'on' && !any || f === 'off' && any) continue;
+    const info = it.info || {};
+    list.append($('div', { class: 'item' },
+      $('h3', {}, it.title),
+      $('div', { class: 'meta' }, [it.category, it.premiere, info.en, info.ja].filter(Boolean).join(' · '), it.error ? ' ⚠ ' + it.error : ''),
+      it.rows.map((r, i) => {
+        const k = it.itemId + '|' + i, name = 'r' + k;
+        const cur = sel[k] || { v: '' };
+        const custom = $('input', { type: 'url', placeholder: '或貼上 YouTube 網址（選這個會用網址）', value: cur.url || '' });
+        custom.oninput = () => { const m = custom.value.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/); sel[k] = m ? { v: m[1], url: custom.value.trim(), custom: true } : { v: '' }; save(); render(); };
+        return $('div', { class: 'row' },
+          $('div', { class: 'lbl' }, r.kind, '　', $('span', { class: 'meta' }, r.label)),
+          $('div', { class: 'opts' },
+            r.options.map(o => $('label', { class: 'opt' },
+              Object.assign($('input', { type: 'radio', name }), { checked: cur.v === o.id && !cur.custom, onchange: () => { sel[k] = { v: o.id }; save(); } }),
+              $('img', { src: `https://i.ytimg.com/vi/${o.id}/mqdefault.jpg`, loading: 'lazy', referrerpolicy: 'no-referrer' }),
+              $('div', {}, $('div', { class: 't' }, o.title),
+                $('div', { class: 'c' }, o.channel, official(o.channel) ? $('span', { class: 'tag ok' }, '官方') : null),
+                $('div', { class: 'c' }, [views(o.views) && views(o.views) + ' 次', dur(o.secs)].filter(Boolean).join(' · '), '　',
+                  $('a', { href: 'https://www.youtube.com/watch?v=' + o.id, target: '_blank', rel: 'noopener' }, '試聽 ↗'))))),
+            $('label', { class: 'none' }, Object.assign($('input', { type: 'radio', name }), { checked: !cur.v, onchange: () => { sel[k] = { v: '' }; save(); } }), '不要')),
+          $('div', { class: 'custom' }, custom));
+      })));
+  }
+  count();
+}
+document.getElementById('filter').onchange = render;
+document.getElementById('export').onclick = () => {
+  const out = [];
+  for (const it of data) it.rows.forEach((r, i) => {
+    const s = sel[it.itemId + '|' + i];
+    if (!s || !s.v) return;
+    const o = r.options.find(x => x.id === s.v);
+    out.push({ itemId: it.itemId, itemTitle: it.title, kind: r.kind,
+      url: s.url || 'https://www.youtube.com/watch?v=' + s.v,
+      title: r.song || (o ? o.title : ''), artist: r.artist || (o ? o.channel.replace(/ - Topic$/, '') : '') });
+  });
+  const a = $('a', { href: URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' })), download: 'theme-selection.json' });
+  a.click();
+};
+fetch('../data/theme-import/candidates.json', { cache: 'no-store' }).then(r => r.json()).then(j => {
+  data = j;
+  if (!sel) { sel = defaults(); save(); }
+  render();
+}).catch(e => { document.getElementById('list').textContent = '讀不到 candidates.json：' + e.message; });
+</script>
+</body>
+</html>

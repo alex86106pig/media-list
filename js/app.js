@@ -349,12 +349,26 @@ function openSortEditor(view) {
 function renderFilters() {
   const f = ui.filter;
   const save = () => { LS.set('filter', f); render(); };
-  const sel = (key, label, list) => h('select', { class: 'fsel' + (f[key] ? ' on' : ''), value: f[key], onchange: e => { f[key] = e.target.value; save(); } },
-    h('option', { value: '' }, label), list.map(v => h('option', { value: v }, v)));
-  const chips = opts('status').map(s => h('button', {
-    class: `chip c-${colorOf('status', s)}` + (f.status.includes(s) ? ' on' : ''),
-    onclick: () => { f.status = f.status.includes(s) ? f.status.filter(x => x !== s) : [...f.status, s]; save(); },
-  }, s));
+  // 下拉選單：選項與選到的值都用該選項的顏色
+  const listKey = { category: 'category', origin: 'origin', tag: 'tags' };
+  const sel = (key, label, list) => h('select', { class: 'fsel' + (f[key] ? ` on colored c-${colorOf(listKey[key], f[key])}` : ''), value: f[key], onchange: e => { f[key] = e.target.value; save(); } },
+    h('option', { value: '' }, label), list.map(v => h('option', { value: v, class: 'c-' + colorOf(listKey[key], v) }, v)));
+  // 狀態可複選：按鈕＋下拉勾選清單
+  const statusDd = h('div', { class: 'fdd' });
+  const ddPanel = h('div', { class: 'fdd-panel', hidden: true },
+    opts('status').map(s => h('label', { class: 'fdd-opt c-' + colorOf('status', s) },
+      h('input', { type: 'checkbox', checked: f.status.includes(s), onchange: () => { f.status = f.status.includes(s) ? f.status.filter(x => x !== s) : [...f.status, s]; LS.set('filter', f); renderMain(); updateCount(); drawDdBtn(); } }),
+      h('span', { class: 'pill c-' + colorOf('status', s) }, s))),
+    h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { f.status = []; save(); } }, '清除狀態'));
+  const ddBtn = h('button', { type: 'button', class: 'fsel fdd-btn', onclick: e => { e.stopPropagation(); ddPanel.hidden = !ddPanel.hidden; } });
+  const drawDdBtn = () => {
+    ddBtn.classList.toggle('on', f.status.length > 0);
+    put(ddBtn, f.status.length ? f.status.map(s => h('span', { class: 'pill c-' + colorOf('status', s) }, s)) : '全部狀態', ' ▾');
+  };
+  drawDdBtn();
+  statusDd.append(ddBtn, ddPanel);
+  ddPanel.addEventListener('click', e => e.stopPropagation());
+  if (!renderFilters.bound) { renderFilters.bound = true; document.addEventListener('click', () => document.querySelectorAll('.fdd-panel').forEach(p => { if (!p.hidden) { p.hidden = true; renderFilters(); } })); }
   const search = h('input', {
     id: 'fSearch', type: 'search', placeholder: '搜尋名稱、簡評、標籤（/）', value: f.q,
     oninput: debounce(e => { f.q = e.target.value; LS.set('filter', f); renderMain(); updateCount(); }, 150),
@@ -376,7 +390,7 @@ function renderFilters() {
       '篩選', nActive ? ` (${nActive})` : '', ' ▾'),
     h('div', { class: 'fmore' },
       todo,
-      h('div', { class: 'chips' }, chips),
+      statusDd,
       sel('category', '全部類別', opts('category')),
       sel('origin', '全部產地', opts('origin')),
       sel('tag', '全部標籤', opts('tags')),
