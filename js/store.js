@@ -1,9 +1,11 @@
-// 資料儲存：GitHub 私人 repo 的 media.json（Contents API）
+// 資料儲存：GitHub repo 的 media.json（Contents API）
+// - mode 'public'：沒有 token 的訪客，唯讀，讀公開 repo
 // - 每次儲存 = 一次 commit，衝突時（對方也剛存過）自動拉最新版合併後重試
 // - 合併以「單筆作品」為單位：本機改過的那幾筆蓋掉遠端，其他以遠端為準
 import { utf8ToB64, b64ToUtf8, b64encodeBytes } from './util.js';
 
 const API = 'https://api.github.com';
+const RAW = 'https://raw.githubusercontent.com';
 const DATA_PATH = 'media.json';
 const CACHE_KEY = 'ml.cache.v1';
 
@@ -11,7 +13,7 @@ export class Store {
   constructor({ token, repo, mode = 'github', localBase = 'data/', branch = '' }) {
     this.token = token;
     this.repo = repo;          // "owner/name"
-    this.mode = mode;          // 'github' | 'local'（本機測試用，不寫回）
+    this.mode = mode;          // 'github' | 'public'（唯讀訪客） | 'local'（本機測試用，不寫回）
     this.localBase = localBase;
     this.branch = branch;      // 測試用；空字串 = 預設分支
     this.data = { version: 1, settings: {}, items: [], deleted: {} };
@@ -23,9 +25,11 @@ export class Store {
     this.onRemoteChange = () => {};
   }
 
+  get readonly() { return this.mode === 'public'; }
+
   headers(extra) {
     return {
-      Authorization: `Bearer ${this.token}`,
+      ...(this.token && { Authorization: `Bearer ${this.token}` }),
       Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
       ...extra,
@@ -64,6 +68,20 @@ export class Store {
     if (this.mode === 'local') {
       const r = await fetch(`${this.localBase}${DATA_PATH}`, { cache: 'no-store' });
       return { data: normalize(await r.json()), sha: 'local' };
+    }
+    if (this.mode === 'public') {
+      // 先走 API（即時）；訪客每小時 60 次的額度用完就改讀 raw（CDN，最多晚幾分鐘）
+      try {
+        const res = await this.api(`contents/${DATA_PATH}`, { headers: { Accept: 'application/vnd.github.raw' } });
+        const text = await res.text();
+        return { data: normalize(JSON.parse(text)), sha: res.headers.get('etag') || String(text.length) + text.slice(-40) };
+      } catch (e) {
+        if (e.status === 404) throw e;
+        const r = await fetch(`${RAW}/${this.repo}/HEAD/${DATA_PATH}`, { cache: 'no-store' });
+        if (!r.ok) { const err = new Error(`GitHub ${r.status}`); err.status = r.status; throw err; }
+        const text = await r.text();
+        return { data: normalize(JSON.parse(text)), sha: String(text.length) + text.slice(-40) };
+      }
     }
     const meta = await (await this.api(`contents/${DATA_PATH}${this.branch ? '?ref=' + this.branch : ''}`)).json();
     let text;
@@ -144,6 +162,7 @@ export class Store {
   }
 
   scheduleSave(label) {
+    if (this.readonly) return;
     this.pendingLabels = this.pendingLabels || new Set();
     if (label) this.pendingLabels.add(label);
     this.saveCache();
@@ -206,6 +225,7 @@ export class Store {
   // ---- 封面圖檔 ----
   async putFile(path, bytes, message) {
     if (this.mode === 'local') throw new Error('本機測試模式不能上傳');
+    if (this.readonly) throw new Error('唯讀模式不能上傳');
     await this.api(`contents/${path}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -215,6 +235,11 @@ export class Store {
 
   async getFileBlob(path) {
     if (this.mode === 'local') return (await fetch(this.localBase + path)).blob();
+    if (this.mode === 'public') {
+      const r = await fetch(`${RAW}/${this.repo}/HEAD/${path.split('/').map(encodeURIComponent).join('/')}`);
+      if (!r.ok) throw new Error('圖片 ' + r.status);
+      return r.blob();
+    }
     const res = await this.api(`contents/${path}`, { headers: { Accept: 'application/vnd.github.raw' } });
     return res.blob();
   }

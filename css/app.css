@@ -334,3 +334,12 @@ select.colored, .color-sel { color: var(--c); font-weight: 600; background: colo
   .drawer-body > .cover-edit { order: 1; grid-template-columns: 84px 1fr; }
   .drawer-body > .scores-sec { order: 2; }
 }
+
+/* ---------- 唯讀（訪客） ---------- */
+body.readonly #quickAdd, body.readonly #btnMe { display: none !important; }
+.view-title { display: flex; align-items: center; }
+.view-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.view-info { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 4px 0 0; font-size: 13px; }
+.view-info dt { color: var(--muted); }
+.view-info dd { margin: 0; }
+.view-note { margin: 0; white-space: pre-wrap; font-size: 14px; line-height: 1.6; }

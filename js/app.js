@@ -76,7 +76,7 @@ const LS = {
 const ui = {
   view: LS.get('view', 'table'),
   filter: LS.get('filter', { q: '', status: [], category: '', origin: '', tag: '' }),
-  sort: LS.get('sort', { key: 'updatedAt', dir: -1 }),
+  sorts: { table: LS.get('sort.table', LS.get('sort', { key: 'updatedAt', dir: -1 })), gallery: LS.get('sort.gallery', LS.get('sort', { key: 'updatedAt', dir: -1 })) },
   hidden: LS.get('hidden2', DEFAULT_HIDDEN),
   tierPerson: LS.get('tierPerson', 'xu'),
   tierScope: LS.get('tierScope', 'all'),
@@ -86,6 +86,10 @@ const ui = {
 let cfg = LS.get('cfg', { token: '', repo: 'alex86106pig/media-list-data' });
 const params = new URLSearchParams(location.search);
 const LOCAL_MODE = params.has('local');
+// 沒有 token = 訪客唯讀；?readonly 可強制用唯讀畫面看（測試用）
+const READONLY = params.has('readonly') || (!LOCAL_MODE && !cfg.token);
+const curSort = () => ui.sorts[ui.view] || ui.sorts.table;
+const setSort = v => { ui.sorts[ui.view === 'gallery' ? 'gallery' : 'table'] = v; LS.set('sort.' + (ui.view === 'gallery' ? 'gallery' : 'table'), v); renderMain(); };
 let store;
 
 const $ = s => document.querySelector(s);
@@ -103,7 +107,7 @@ const pname = key => person(key).name;
 const avatar = (p, size = 'sm') => imgEl(p.avatar, 'avatar ' + size, p.name.slice(0, 1));
 
 // 防偷看：自己還沒評分的作品，先遮住對方的評分與簡評（只是畫面遮罩，不是加密）
-const me = () => { const m = LS.get('me', null); return PERSON_KEYS.includes(m) ? m : null; };
+const me = () => { if (READONLY) return null; const m = LS.get('me', null); return PERSON_KEYS.includes(m) ? m : null; };
 const blindOn = () => !!me() && !LS.get('blindOff', false);
 const peekSet = new Set(LS.get('peek', []));
 function isHidden(it, key) {
@@ -125,8 +129,8 @@ const optPill = (list, v) => v ? h('span', { class: 'pill c-' + colorOf(list, v)
 // ---------------- 啟動 ----------------
 async function boot() {
   buildChrome();
-  if (!LOCAL_MODE && !cfg.token) { renderEmpty('尚未設定'); openSetup(); return; }
-  store = new Store({ token: cfg.token, repo: LOCAL_MODE ? 'local-test' : cfg.repo, mode: LOCAL_MODE ? 'local' : 'github' });
+  document.body.classList.toggle('readonly', READONLY);
+  store = new Store({ token: READONLY ? '' : cfg.token, repo: LOCAL_MODE ? 'local-test' : cfg.repo, mode: LOCAL_MODE ? 'local' : READONLY ? 'public' : 'github' });
   initCovers(store);
   store.onStatus = setSync;
   store.onRemoteChange = () => { render(); if (ui.editingId) refreshDrawer(); };
@@ -135,12 +139,13 @@ async function boot() {
   try {
     setSync('loading');
     await store.load();
-    setSync(LOCAL_MODE ? 'local' : 'ok');
+    setSync(READONLY ? 'readonly' : LOCAL_MODE ? 'local' : 'ok');
     render();
-    if (LS.get('me', undefined) === undefined) openWhoAmI(true);
+    if (!READONLY && LS.get('me', undefined) === undefined) openWhoAmI(true);
   } catch (e) {
     setSync('error', e);
-    if (e.status === 401 || e.status === 404) { toast(`讀取失敗（${e.status}）：請檢查 token 與 repo 名稱`); openSetup(); }
+    if (READONLY) toast('讀取失敗：資料 repo 可能還沒公開');
+    else if (e.status === 401 || e.status === 404) { toast(`讀取失敗（${e.status}）：請檢查 token 與 repo 名稱`); openSetup(); }
     else toast('讀取失敗，顯示上次的快取資料');
   }
   window.addEventListener('focus', debounce(() => store.refreshIfChanged().then(c => c && toast('已載入對方的更新')).catch(() => {}), 500));
@@ -153,8 +158,9 @@ function buildChrome() {
     class: 'tab' + (ui.view === v.key ? ' active' : ''), dataset: { view: v.key },
     onclick: () => { ui.view = v.key; LS.set('view', v.key); buildChrome(); render(); },
   }, v.label)));
-  $('#btnSettings').onclick = openSettings;
+  $('#btnSettings').onclick = () => READONLY ? openSetup() : openSettings();
   $('#btnMe').onclick = () => store ? openWhoAmI(false) : openSetup();
+  if (READONLY) { $('#btnSettings').textContent = '🔑 編輯'; $('#btnSettings').title = '輸入 token 開始編輯'; $('#btnSettings').classList.remove('icon'); $('#btnSettings').classList.add('ghost', 'sm'); }
   $('#quickAdd').onsubmit = onQuickAdd;
   $('#backdrop').onclick = closeDrawer;
   document.onkeydown = e => {
@@ -173,7 +179,7 @@ function fillStatusSelect() {
 
 function setSync(state, err) {
   const el = $('#syncStatus');
-  const map = { loading: ['同步中…', ''], ok: ['✓ 已同步', 'ok'], dirty: ['● 未儲存', 'dirty'], saving: ['儲存中…', 'dirty'], error: ['⚠ 儲存失敗', 'err'], local: ['本機測試模式', 'dirty'] };
+  const map = { loading: ['同步中…', ''], ok: ['✓ 已同步', 'ok'], dirty: ['● 未儲存', 'dirty'], saving: ['儲存中…', 'dirty'], error: ['⚠ 儲存失敗', 'err'], local: ['本機測試模式', 'dirty'], readonly: ['👀 唯讀', ''] };
   const [t, c] = map[state] || ['', ''];
   el.textContent = t; el.className = 'sync ' + c;
   el.title = err ? `${err.message}${err.detail ? '：' + err.detail : ''}（點一下重試）` : '同步狀態';
@@ -218,7 +224,7 @@ function sortVal(it, key) {
   }
 }
 
-function sorted(list, sort = ui.sort) {
+function sorted(list, sort = curSort()) {
   const { key, dir } = sort;
   return [...list].sort((a, b) => {
     const va = sortVal(a, key), vb = sortVal(b, key);
@@ -278,7 +284,8 @@ function render() {
   $('#brandText').textContent = title; document.title = title;
   fillStatusSelect();
   const m = me();
-  put($('#btnMe'), m ? [avatar(person(m), 'xs'), person(m).name, blindOn() ? ' 🔒' : ''] : '我是誰？');
+  if (READONLY) $('#btnMe').hidden = true;
+  else put($('#btnMe'), m ? [avatar(person(m), 'xs'), person(m).name, blindOn() ? ' 🔒' : ''] : '我是誰？');
   renderFilters();
   renderMain();
 }
@@ -333,8 +340,8 @@ mq.addEventListener('change', () => { if (store) renderMain(); });
 
 function sortSelect() {
   return h('select', {
-    class: 'fsel', value: ui.sort.key + ':' + ui.sort.dir,
-    onchange: e => { const [k, d] = e.target.value.split(':'); ui.sort = { key: k, dir: Number(d) }; LS.set('sort', ui.sort); renderMain(); },
+    class: 'fsel', value: curSort().key + ':' + curSort().dir,
+    onchange: e => { const [k, d] = e.target.value.split(':'); setSort({ key: k, dir: Number(d) }); },
   }, [['updatedAt:-1', '最近更新'], ['createdAt:-1', '最近新增'], ['premiere:-1', '首播日（新→舊）'], ['endDate:-1', '看完日期（新→舊）'], ['xuScore:-1', pname('xu') + '評分（高→低）'], ['zhuScore:-1', pname('zhu') + '評分（高→低）'], ['title:1', '名稱']]
     .map(([v, l]) => h('option', { value: v }, l)));
 }
@@ -376,21 +383,21 @@ function mobileRow(it, top) {
 
 function renderTable() {
   if (isMobile()) return renderMobileList();
+  const sort = curSort();
   const cols = COLUMNS.filter(c => !ui.hidden.includes(c.key));
   const rows = sorted(filtered());
   const width = cols.reduce((a, c) => a + c.w, 0);
   const tpl = cols.map(c => c.w + 'px').join(' ');
   const head = h('div', { class: 'trow thead', style: { gridTemplateColumns: tpl, width: width + 'px' } },
     cols.map(c => h('div', {
-      class: 'th' + (c.num ? ' num' : '') + (ui.sort.key === c.key ? ' sorted' : ''),
+      class: 'th' + (c.num ? ' num' : '') + (sort.key === c.key ? ' sorted' : ''),
       onclick: c.sort === null ? null : () => {
-        ui.sort = ui.sort.key === c.key ? { key: c.key, dir: -ui.sort.dir } : { key: c.key, dir: c.num ? -1 : 1 };
-        LS.set('sort', ui.sort); renderMain();
+        setSort(sort.key === c.key ? { key: c.key, dir: -sort.dir } : { key: c.key, dir: c.num ? -1 : 1 });
       },
-    }, labelOf(c), ui.sort.key === c.key ? (ui.sort.dir > 0 ? ' ▲' : ' ▼') : '')));
+    }, labelOf(c), sort.key === c.key ? (sort.dir > 0 ? ' ▲' : ' ▼') : '')));
   const body = h('div', { class: 'tbody', style: { height: rows.length * ROW_H + 'px', width: width + 'px' } });
   const wrap = h('div', { class: 'table-wrap' }, head, body);
-  const toolbar = h('div', { class: 'view-toolbar' }, fieldsBtn('table'), h('span', { class: 'hint' }, '點列開啟編輯；狀態可直接切換；點欄名排序'));
+  const toolbar = h('div', { class: 'view-toolbar' }, fieldsBtn('table'), h('span', { class: 'hint' }, READONLY ? '點列看詳細；點欄名排序' : '點列開啟編輯；狀態可直接切換；點欄名排序'));
   let lastRange = '';
   const draw = () => {
     const top = wrap.scrollTop - ROW_H;
@@ -411,7 +418,8 @@ function tableRow(it, cols, tpl, top) {
     switch (c.key) {
       case 'cover': return coverEl(it, 'thumb');
       case 'title': return h('span', { class: 'title-cell' }, it.title || '（未命名）');
-      case 'status': return h('select', {
+      case 'status': if (READONLY) return optPill('status', it.status) || '';
+        return h('select', {
         class: 'status-sel c-' + (it.status ? colorOf('status', it.status) : 'default'), value: it.status || '',
         onclick: e => e.stopPropagation(),
         onchange: e => { e.stopPropagation(); applyStatus(it, e.target.value); },
@@ -486,6 +494,7 @@ function renderBoard() {
     col.addEventListener('dragleave', () => col.classList.remove('over'));
     col.addEventListener('drop', e => {
       e.preventDefault(); col.classList.remove('over');
+      if (READONLY) return;
       const it = store.items.find(x => x.id === e.dataTransfer.getData('text/plain'));
       if (!it || (it[group] || '') === g) return;
       if (group === 'status') applyStatus(it, g);
@@ -500,7 +509,7 @@ function renderBoard() {
       onclick: () => { ui.boardGroup = k; LS.set('boardGroup', k); renderMain(); },
     }, LIST_NAMES[k])),
     h('span', { class: 'sep' }), fieldsBtn('board'),
-    h('span', { class: 'hint' }, isMobile() ? '用卡片下方的選單換欄' : '拖曳卡片可直接改分組'));
+    READONLY ? null : h('span', { class: 'hint' }, isMobile() ? '用卡片下方的選單換欄' : '拖曳卡片可直接改分組'));
   return h('div', { class: 'board-view' }, toolbar, h('div', { class: 'board' }, cols));
 }
 
@@ -511,9 +520,9 @@ function boardCard(it, keys, group) {
     onclick: e => e.stopPropagation(),
     onchange: e => { e.stopPropagation(); const v = e.target.value; if (group === 'status') applyStatus(it, v); else { store.upsert({ ...it, [group]: v }); renderMain(); } },
   }, h('option', { value: '' }, '未分類'), opts(group).map(g => h('option', { value: g }, g)));
-  const el = h('div', { class: 'bcard', draggable: 'true', onclick: () => openDrawer(it.id) },
+  const el = h('div', { class: 'bcard', draggable: READONLY ? null : 'true', onclick: () => openDrawer(it.id) },
     coverEl(it, 'mini'),
-    h('div', { class: 'bmeta' }, h('div', { class: 'btitle' }, it.title), cardBody(it, keys), move));
+    h('div', { class: 'bmeta' }, h('div', { class: 'btitle' }, it.title), cardBody(it, keys), READONLY ? null : move));
   el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', it.id); el.classList.add('dragging'); });
   el.addEventListener('dragend', () => el.classList.remove('dragging'));
   return el;
@@ -596,6 +605,7 @@ function renderTimeline() {
 
 // ---------------- 新增 / 狀態變更 ----------------
 function applyStatus(it, status) {
+  if (READONLY) return;
   const next = { ...it, status };
   if (status === '已看完' && !next.endDate) next.endDate = todayISO();
   if (status === '觀看中' && !next.startDate) next.startDate = todayISO();
@@ -606,6 +616,7 @@ function applyStatus(it, status) {
 
 function onQuickAdd(e) {
   e.preventDefault();
+  if (READONLY) return;
   if (!store) return openSetup();
   const title = $('#qaTitle').value.trim();
   if (!title) return;
@@ -641,6 +652,7 @@ function refreshDrawer() {
   const it = store.items.find(x => x.id === ui.editingId);
   const d = $('#drawer');
   if (!it) { closeDrawer(); return; }
+  if (READONLY) return viewDrawer(it, d);
   const set = (k, v) => {
     const cur = store.items.find(x => x.id === it.id);
     const next = { ...cur };
@@ -700,6 +712,29 @@ function refreshDrawer() {
         h('button', { class: 'btn danger sm', onclick: () => { if (confirm(`刪除「${it.title}」？`)) { store.remove(it.id); closeDrawer(); render(); toast('已刪除'); } } }, '刪除'))));
 }
 
+// 唯讀檢視（訪客）
+function viewDrawer(it, d) {
+  const hrs = hours(it);
+  const info = [
+    ['季度', it.season], ['首播日', it.premiere], ['集數', isNum(it.episodes) ? it.episodes + ' 集' : ''],
+    ['總時數', hrs == null ? '' : hrs + ' 小時'], ['觀看日期', it.startDate], ['看完日期', it.endDate],
+  ].filter(([, v]) => v);
+  d.replaceChildren(
+    h('div', { class: 'drawer-head' }, h('div', { class: 'title-input view-title' }, it.title || '（未命名）'),
+      h('button', { class: 'btn icon', onclick: closeDrawer, title: '關閉（Esc）' }, '✕')),
+    h('div', { class: 'drawer-body' },
+      h('div', { class: 'cover-edit' }, coverEl(it, 'poster big'),
+        h('div', { class: 'view-side' },
+          h('div', { class: 'meta' }, ['status', 'category', 'origin', 'popularity'].map(k => optPill(k, it[k]))),
+          (it.tags || []).length ? h('div', { class: 'tags' }, it.tags.map(t => optPill('tags', t))) : null,
+          h('dl', { class: 'view-info' }, info.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])))),
+      h('div', { class: 'grid2 scores-sec' }, people().map(p => h('div', { class: 'person' },
+        h('div', { class: 'person-head' }, avatar(p, 'md'), h('b', {}, p.name), h('span', { class: 'grow' }),
+          isNum(it[p.key + 'Score']) ? scoreView(it[p.key + 'Score'], 40) : h('span', { class: 'muted' }, '還沒評分')),
+        it[p.key + 'Note'] ? h('p', { class: 'view-note' }, it[p.key + 'Note']) : null))),
+      it.notes ? h('div', { class: 'field' }, h('span', { class: 'flabel' }, '備註'), h('p', { class: 'view-note' }, it.notes)) : null));
+}
+
 // 圖片縮小後存進資料 repo；square = 裁成正方形（頭像）
 async function uploadImage(file, path, maxW, square, message) {
   const bmp = await createImageBitmap(file);
@@ -736,7 +771,7 @@ const FIELD_LABEL = { cover: '封面', category: '類別', origin: '產地', pop
 
 function openLookup(id) {
   const it = store.items.find(x => x.id === id);
-  const tmdbKey = store.settings.tmdbKey || '';
+  const tmdbKey = LS.get('tmdbKey', '');
   const q = h('input', { type: 'search', value: it.title, placeholder: '片名（中文、日文、英文都可）' });
   const src = h('select', { value: tmdbKey ? 'all' : 'anilist' },
     h('option', { value: 'all' }, 'TMDB + AniList'), h('option', { value: 'tmdb' }, '只查 TMDB（劇、電影）'), h('option', { value: 'anilist' }, '只查 AniList（動畫）'));
@@ -818,7 +853,7 @@ function openSetup() {
   const token = h('input', { type: 'password', value: cfg.token, placeholder: 'github_pat_…', autocomplete: 'off' });
   const repo = h('input', { type: 'text', value: cfg.repo, placeholder: '帳號/repo 名稱' });
   openModal('連接資料庫（GitHub）', h('div', { class: 'setup' },
-    h('p', {}, '資料存在 GitHub 私人 repo。每台裝置第一次使用要填一次 token，之後會記在這個瀏覽器。'),
+    h('p', {}, '沒有 token 只能看、不能改。要編輯的人每台裝置填一次 token，之後會記在這個瀏覽器。'),
     h('ol', {},
       h('li', {}, 'GitHub → Settings → Developer settings → Personal access tokens → ', h('b', {}, 'Fine-grained tokens'), ' → Generate new token'),
       h('li', {}, 'Repository access 選 ', h('b', {}, 'Only select repositories'), '，只勾資料 repo'),
@@ -867,7 +902,7 @@ function openSettings() {
   const s = store.settings;
   // 編輯中的暫存，按「儲存設定」才寫回
   const draft = {
-    tmdbKey: s.tmdbKey || '',
+    tmdbKey: LS.get('tmdbKey', ''),
     people: Object.fromEntries(PERSON_KEYS.map(k => [k, { ...person(k) }])),
     tiers: getTiers().map(t => ({ ...t })),
     lists: Object.fromEntries(Object.keys(LIST_NAMES).map(k => [k, opts(k).map(v => ({ name: v, color: colorOf(k, v) }))])),
@@ -941,7 +976,8 @@ function openSettings() {
       optionColors[k] = Object.fromEntries(list.map(o => [o.name, o.color]));
     }
     const people = Object.fromEntries(PERSON_KEYS.map(k => [k, { name: draft.people[k].name, avatar: draft.people[k].avatar || '' }]));
-    store.setSettings({ siteTitle: siteTitle.value.trim() || 'Our Media List', tmdbKey: tmdb.value.trim(), options, optionColors, people, tiers: draft.tiers.map(({ label, desc, min, color }) => ({ label, desc, min, color })) });
+    LS.set('tmdbKey', tmdb.value.trim());
+    store.setSettings({ siteTitle: siteTitle.value.trim() || 'Our Media List', tmdbKey: undefined, options, optionColors, people, tiers: draft.tiers.map(({ label, desc, min, color }) => ({ label, desc, min, color })) });
     closeModal(); render(); if (ui.editingId) refreshDrawer(); toast('設定已儲存');
   };
 
@@ -951,7 +987,7 @@ function openSettings() {
     h('h4', {}, 'Tier 分級'), h('p', { class: 'muted' }, '評分 ≥ 最低分就歸到那一級，由高到低判斷。'), tierBox,
     h('h4', {}, '選項與顏色'), h('p', { class: 'muted' }, '點開各類別修改名稱、顏色、順序。改名不會自動更新已填的作品。'), listBoxes,
     h('h4', {}, '自動查詢'),
-    h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'TMDB 金鑰（存在資料 repo，兩人共用）'), tmdb),
+    h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'TMDB 金鑰（只存在這台裝置；資料 repo 是公開的，金鑰不放那裡）'), tmdb),
     h('p', { class: 'muted' }, '到 themoviedb.org 註冊 → Settings → API 申請。沒填也能查動畫（AniList）。'),
     h('div', { class: 'row end sticky-save' }, h('button', { class: 'btn ghost', onclick: closeModal }, '取消'), h('button', { class: 'btn primary', onclick: save }, '儲存設定')),
     h('h4', {}, '資料'),
