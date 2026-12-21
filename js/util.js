@@ -70,6 +70,29 @@ export function tierBadge(score) {
   return h('span', { class: 'tier', style: { background: t.color }, title: `${t.label} Tier${t.desc ? `（${t.desc}）` : ''}` }, t.label);
 }
 
+// 分數圓環：10 分 = 一整圈，顏色跟 Tier 走
+const SVGNS = 'http://www.w3.org/2000/svg';
+export function scoreRing(score, size = 28) {
+  if (!isNum(score)) return null;
+  const t = tierOf(score);
+  const pct = Math.max(0, Math.min(10, score)) * 10;
+  const svg = document.createElementNS(SVGNS, 'svg');
+  svg.setAttribute('viewBox', '0 0 36 36'); svg.setAttribute('width', size); svg.setAttribute('height', size);
+  svg.setAttribute('class', 'ring');
+  const c = (cls, extra) => { const e = document.createElementNS(SVGNS, 'circle'); e.setAttribute('cx', 18); e.setAttribute('cy', 18); e.setAttribute('r', 15.9155); e.setAttribute('class', cls); for (const [k, v] of Object.entries(extra || {})) e.setAttribute(k, v); return e; };
+  svg.append(c('ring-bg'), c('ring-fg', { 'stroke-dasharray': `${pct} 100`, stroke: t ? t.color : 'currentColor' }));
+  const txt = document.createElementNS(SVGNS, 'text');
+  txt.setAttribute('x', 18); txt.setAttribute('y', 18); txt.setAttribute('class', 'ring-t');
+  txt.textContent = Number.isInteger(score) ? score : score.toFixed(1);
+  svg.append(txt);
+  return svg;
+}
+// 圓環 + Tier 標籤
+export function scoreView(score, size) {
+  if (!isNum(score)) return null;
+  return h('span', { class: 'score-view', title: `${score} 分` }, scoreRing(score, size), tierBadge(score));
+}
+
 export function todayISO() {
   const d = new Date();
   const p = n => String(n).padStart(2, '0');

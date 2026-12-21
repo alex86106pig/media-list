@@ -295,3 +295,42 @@ select.colored, .color-sel { color: var(--c); font-weight: 600; background: colo
 .who-btn { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 26px; border: 2px solid var(--line); border-radius: 14px; background: var(--panel2); cursor: pointer; font-size: 16px; }
 .who-btn.on, .who-btn:hover { border-color: var(--accent); }
 .blind-opt { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+
+/* ---------- 分數圓環（10 分 = 一整圈） ---------- */
+.ring { display: block; flex: none; }
+.ring-bg { fill: none; stroke: color-mix(in srgb, var(--muted) 25%, transparent); stroke-width: 3.6; }
+.ring-fg { fill: none; stroke-width: 3.6; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 18px 18px; }
+.ring-t { fill: var(--text); font-size: 12.5px; font-weight: 800; text-anchor: middle; dominant-baseline: central; font-variant-numeric: tabular-nums; }
+.score-view { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
+.td.num .score-view { justify-content: flex-end; }
+.tier-score { padding: 2px; border-radius: 50%; background: rgba(0,0,0,.72); }
+.tier-score .ring-t { fill: #fff; }
+.tier-score .ring-bg { stroke: rgba(255,255,255,.25); }
+.person-head .grow { flex: 1; }
+
+/* ---------- 篩選收合（桌機全展開） ---------- */
+.fmore { display: contents; }
+.fbtn { display: none; }
+.fbtn.on { border-color: var(--accent); color: var(--accent); }
+
+/* ---------- 手機卡片列表 / 看板選單 ---------- */
+.mrow { position: absolute; left: 0; right: 0; display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--bg); cursor: pointer; }
+.mrow-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.mlist .tbody { width: 100%; }
+.bmove { display: none; margin-top: 4px; font-size: 12px; padding: 2px 4px; max-width: 100%; }
+
+@media (max-width: 760px) {
+  .fbtn { display: inline-flex; }
+  .filters { gap: 6px; padding: 6px 10px; }
+  .filters input[type=search] { width: auto; flex: 1; min-width: 0; }
+  .fmore { display: none; }
+  .filters.open .fmore { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; order: 5; }
+  .filters .count { font-size: 12px; }
+  .view-table .view-toolbar { padding: 6px 12px; }
+  .bmove { display: block; }
+  .bcol { flex-basis: 82vw; scroll-snap-align: start; }
+  .board { scroll-snap-type: x mandatory; }
+  .drawer-body > * { order: 3; }
+  .drawer-body > .cover-edit { order: 1; grid-template-columns: 84px 1fr; }
+  .drawer-body > .scores-sec { order: 2; }
+}

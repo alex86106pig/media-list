@@ -1,4 +1,4 @@
-import { h, debounce, isNum, hours, DEFAULT_TIERS, setTiers, getTiers, tierOf, tierBadge, todayISO, premiereKey, ymLabel, uid, safeHttpUrl, COLOR_NAMES, autoColor } from './util.js';
+import { h, debounce, isNum, hours, DEFAULT_TIERS, setTiers, getTiers, tierOf, tierBadge, scoreRing, scoreView, todayISO, premiereKey, ymLabel, uid, safeHttpUrl, COLOR_NAMES, autoColor } from './util.js';
 import { Store } from './store.js';
 import { initCovers, coverEl, imgEl } from './covers.js';
 import * as lookup from './lookup.js';
@@ -250,14 +250,21 @@ function renderFilters() {
     class: 'chip todo' + (f.todo ? ' on' : ''), title: '已看完或對方已評、但我還沒評分',
     onclick: () => { f.todo = !f.todo; save(); },
   }, `✍ ${pname(m)}待評分 ${todoN}`) : null;
-  put($('#filters'),
+  // 手機上：搜尋 + 「篩選」按鈕常駐，其餘收進 .fmore，點按鈕才展開
+  const nActive = f.status.length + ['category', 'origin', 'tag', 'todo'].filter(k => f[k]).length;
+  const fbox = $('#filters');
+  fbox.classList.toggle('open', !!ui.filtersOpen);
+  put(fbox,
     search,
-    todo,
-    h('div', { class: 'chips' }, chips),
-    sel('category', '全部類別', opts('category')),
-    sel('origin', '全部產地', opts('origin')),
-    sel('tag', '全部標籤', opts('tags')),
-    any ? h('button', { class: 'btn ghost sm', onclick: () => { ui.filter = { q: '', status: [], category: '', origin: '', tag: '', todo: false }; LS.set('filter', ui.filter); render(); } }, '清除篩選') : null,
+    h('button', { class: 'btn ghost sm fbtn' + (nActive ? ' on' : ''), onclick: () => { ui.filtersOpen = !ui.filtersOpen; fbox.classList.toggle('open', ui.filtersOpen); } },
+      '篩選', nActive ? ` (${nActive})` : '', ' ▾'),
+    h('div', { class: 'fmore' },
+      todo,
+      h('div', { class: 'chips' }, chips),
+      sel('category', '全部類別', opts('category')),
+      sel('origin', '全部產地', opts('origin')),
+      sel('tag', '全部標籤', opts('tags')),
+      any ? h('button', { class: 'btn ghost sm', onclick: () => { ui.filter = { q: '', status: [], category: '', origin: '', tag: '', todo: false }; LS.set('filter', ui.filter); render(); } }, '清除篩選') : null),
     h('span', { class: 'count', id: 'fCount' }, `${filtered().length} / ${store.items.length} 部`),
   );
 }
@@ -301,7 +308,7 @@ function cardBody(it, keys) {
         if (!isNum(it[k])) break;
         const p = person(ownerOf(k));
         if (isHidden(it, p.key)) { scores.push(lockTag(p)); break; }
-        scores.push(h('span', { class: 'score' }, avatar(p, 'xs'), h('b', {}, it[k]), tierBadge(it[k])));
+        scores.push(h('span', { class: 'score' }, avatar(p, 'xs'), scoreView(it[k], 26)));
         break;
       }
       case 'xuNote': case 'zhuNote': {
@@ -320,7 +327,55 @@ function cardBody(it, keys) {
 
 // ----- 表格（虛擬捲動：只畫看得到的列） -----
 const ROW_H = 52;
+const mq = window.matchMedia('(max-width: 760px)');
+const isMobile = () => mq.matches;
+mq.addEventListener('change', () => { if (store) renderMain(); });
+
+function sortSelect() {
+  return h('select', {
+    class: 'fsel', value: ui.sort.key + ':' + ui.sort.dir,
+    onchange: e => { const [k, d] = e.target.value.split(':'); ui.sort = { key: k, dir: Number(d) }; LS.set('sort', ui.sort); renderMain(); },
+  }, [['updatedAt:-1', '最近更新'], ['createdAt:-1', '最近新增'], ['premiere:-1', '首播日（新→舊）'], ['endDate:-1', '看完日期（新→舊）'], ['xuScore:-1', pname('xu') + '評分（高→低）'], ['zhuScore:-1', pname('zhu') + '評分（高→低）'], ['title:1', '名稱']]
+    .map(([v, l]) => h('option', { value: v }, l)));
+}
+
+// 手機版表格：一列一張卡片（封面、名稱、狀態、兩人分數），一樣虛擬捲動
+const MROW_H = 84;
+function renderMobileList() {
+  const rows = sorted(filtered());
+  const body = h('div', { class: 'tbody', style: { height: rows.length * MROW_H + 'px' } });
+  const wrap = h('div', { class: 'table-wrap mlist' }, body);
+  let lastRange = '';
+  const draw = () => {
+    const start = Math.max(0, Math.floor(wrap.scrollTop / MROW_H) - 6);
+    const end = Math.min(rows.length, Math.ceil((wrap.scrollTop + wrap.clientHeight) / MROW_H) + 6);
+    const key = start + ':' + end;
+    if (key === lastRange) return;
+    lastRange = key;
+    body.replaceChildren(...rows.slice(start, end).map((it, i) => mobileRow(it, (start + i) * MROW_H)));
+  };
+  wrap.addEventListener('scroll', () => requestAnimationFrame(draw), { passive: true });
+  new ResizeObserver(() => { lastRange = ''; draw(); }).observe(wrap);
+  return h('div', { class: 'table-view' }, h('div', { class: 'view-toolbar' }, h('span', {}, '排序：'), sortSelect()), wrap,
+    rows.length ? null : h('div', { class: 'empty' }, '沒有符合的作品'));
+}
+function mobileRow(it, top) {
+  const scores = people().map(p => {
+    const sc = it[p.key + 'Score'];
+    if (!isNum(sc)) return h('span', { class: 'score muted' }, avatar(p, 'xs'), '—');
+    if (isHidden(it, p.key)) return lockTag(p);
+    return h('span', { class: 'score' }, avatar(p, 'xs'), scoreView(sc, 26));
+  });
+  return h('div', { class: 'mrow', style: { top: top + 'px', height: MROW_H + 'px' }, onclick: () => openDrawer(it.id) },
+    coverEl(it, 'mini'),
+    h('div', { class: 'mrow-main' },
+      h('div', { class: 'btitle' }, it.title || '（未命名）'),
+      h('div', { class: 'meta' }, optPill('status', it.status), optPill('category', it.category), it.season ? h('span', { class: 'meta-t' }, it.season) : null),
+      h('div', { class: 'bscores' }, scores)));
+}
+
 function renderTable() {
+  if (isMobile()) return renderMobileList();
   const cols = COLUMNS.filter(c => !ui.hidden.includes(c.key));
   const rows = sorted(filtered());
   const width = cols.reduce((a, c) => a + c.w, 0);
@@ -368,7 +423,7 @@ function tableRow(it, cols, tpl, top) {
         const pk = ownerOf(c.key); const sc = it[pk + 'Score'];
         if (!isNum(sc)) return '';
         if (isHidden(it, pk)) return h('span', { class: 'locked' }, '🔒');
-        return c.key.endsWith('Tier') ? tierBadge(sc) : h('span', { class: 'score-cell' }, h('b', {}, sc), ' ', tierBadge(sc));
+        return c.key.endsWith('Tier') ? tierBadge(sc) : scoreView(sc, 30);
       }
       case 'xuNote': case 'zhuNote':
         if (!it[c.key]) return '';
@@ -426,7 +481,7 @@ function renderBoard() {
     if (g === '' && !items.length) return null;
     const col = h('div', { class: 'bcol', dataset: { group: g } },
       h('div', { class: 'bhead' }, g ? optPill(group, g) : h('b', { class: 'muted' }, '未分類'), h('span', {}, items.length)),
-      h('div', { class: 'bcards' }, items.map(it => boardCard(it, keys))));
+      h('div', { class: 'bcards' }, items.map(it => boardCard(it, keys, group))));
     col.addEventListener('dragover', e => { e.preventDefault(); col.classList.add('over'); });
     col.addEventListener('dragleave', () => col.classList.remove('over'));
     col.addEventListener('drop', e => {
@@ -445,14 +500,20 @@ function renderBoard() {
       onclick: () => { ui.boardGroup = k; LS.set('boardGroup', k); renderMain(); },
     }, LIST_NAMES[k])),
     h('span', { class: 'sep' }), fieldsBtn('board'),
-    h('span', { class: 'hint' }, '拖曳卡片可直接改分組'));
+    h('span', { class: 'hint' }, isMobile() ? '用卡片下方的選單換欄' : '拖曳卡片可直接改分組'));
   return h('div', { class: 'board-view' }, toolbar, h('div', { class: 'board' }, cols));
 }
 
-function boardCard(it, keys) {
+function boardCard(it, keys, group) {
+  // 手機不能拖曳：卡片上放一個下拉選單直接換欄
+  const move = h('select', {
+    class: 'bmove', value: it[group] || '', title: '移到…',
+    onclick: e => e.stopPropagation(),
+    onchange: e => { e.stopPropagation(); const v = e.target.value; if (group === 'status') applyStatus(it, v); else { store.upsert({ ...it, [group]: v }); renderMain(); } },
+  }, h('option', { value: '' }, '未分類'), opts(group).map(g => h('option', { value: g }, g)));
   const el = h('div', { class: 'bcard', draggable: 'true', onclick: () => openDrawer(it.id) },
     coverEl(it, 'mini'),
-    h('div', { class: 'bmeta' }, h('div', { class: 'btitle' }, it.title), cardBody(it, keys)));
+    h('div', { class: 'bmeta' }, h('div', { class: 'btitle' }, it.title), cardBody(it, keys), move));
   el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', it.id); el.classList.add('dragging'); });
   el.addEventListener('dragend', () => el.classList.remove('dragging'));
   return el;
@@ -460,11 +521,7 @@ function boardCard(it, keys) {
 
 // ----- 封面牆 -----
 function renderGallery() {
-  const sortSel = h('select', {
-    class: 'fsel', value: ui.sort.key + ':' + ui.sort.dir,
-    onchange: e => { const [k, d] = e.target.value.split(':'); ui.sort = { key: k, dir: Number(d) }; LS.set('sort', ui.sort); renderMain(); },
-  }, [['updatedAt:-1', '最近更新'], ['createdAt:-1', '最近新增'], ['premiere:-1', '首播日（新→舊）'], ['endDate:-1', '看完日期（新→舊）'], ['xuScore:-1', pname('xu') + '評分（高→低）'], ['zhuScore:-1', pname('zhu') + '評分（高→低）'], ['title:1', '名稱']]
-    .map(([v, l]) => h('option', { value: v }, l)));
+  const sortSel = sortSelect();
   const list = sorted(filtered());
   const keys = cardFields('gallery');
   const grid = h('div', { class: 'gallery' }, list.map(it => h('div', { class: 'gcard', onclick: () => openDrawer(it.id) },
@@ -494,7 +551,7 @@ function renderTier() {
     return h('div', { class: 'tier-row' },
       h('div', { class: 'tier-label', style: { background: t.color } }, h('b', {}, t.label), t.desc ? h('small', {}, t.desc) : null),
       h('div', { class: 'tier-items' }, items.length ? items.map(it => h('div', { class: 'tier-item', title: `${it.title}（${it[key]}）`, onclick: () => openDrawer(it.id) },
-        coverEl(it, 'poster'), h('span', { class: 'tier-score' }, it[key]), h('div', { class: 'tier-name' }, it.title))) : h('span', { class: 'muted' }, '—')));
+        coverEl(it, 'poster'), h('span', { class: 'tier-score' }, scoreRing(it[key], 30)), h('div', { class: 'tier-name' }, it.title))) : h('span', { class: 'muted' }, '—')));
   });
   const hiddenNote = hiddenCount ? h('div', { class: 'note-box lock-note' },
     `🔒 還有 ${hiddenCount} 部${pname(p)}評過、但你（${pname(me())}）還沒評分的作品，先不顯示。`,
@@ -608,7 +665,7 @@ function refreshDrawer() {
     h('p', {}, isNum(it[p.key + 'Score']) || it[p.key + 'Note'] ? `${p.name}已經評分了。` : `${p.name}還沒評分。`),
     h('p', { class: 'muted' }, '你先填自己的評分，存好後就會顯示。'),
     h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { peek(it.id); refreshDrawer(); renderMain(); } }, '還是要看')) : h('div', { class: 'person' + (p.key === me() ? ' mine' : '') },
-    h('div', { class: 'person-head' }, avatar(p, 'md'), h('b', {}, p.name), p.key === me() ? h('span', { class: 'muted' }, '（我）') : null, tierBadge(it[p.key + 'Score'])),
+    h('div', { class: 'person-head' }, avatar(p, 'md'), h('b', {}, p.name), p.key === me() ? h('span', { class: 'muted' }, '（我）') : null, h('span', { class: 'grow' }), scoreView(it[p.key + 'Score'], 40)),
     field('評分（0–10）', num(p.key + 'Score', { min: 0, max: 10, step: 0.5 })),
     field('簡評', h('textarea', { rows: 2, onchange: e => set(p.key + 'Note', e.target.value.trim()) }, it[p.key + 'Note'] || '')));
   const hrs = hours(it);
@@ -636,7 +693,7 @@ function refreshDrawer() {
         field('觀看日期', date('startDate')),
         field('看完日期', date('endDate'))),
       field('標籤', tagBox),
-      h('div', { class: 'grid2' }, orderedPeople().map(scoreBlock)),
+      h('div', { class: 'grid2 scores-sec' }, orderedPeople().map(scoreBlock)),
       field('備註', h('textarea', { rows: 3, onchange: e => set('notes', e.target.value.trim()) }, it.notes || '')),
       h('div', { class: 'drawer-foot' },
         h('span', { class: 'muted' }, it.tmdb ? `TMDB ${it.tmdb}` : it.anilist ? `AniList ${it.anilist}` : '', it.updatedAt ? ` · 更新 ${new Date(it.updatedAt).toLocaleString('zh-TW')}` : ''),
