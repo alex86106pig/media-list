@@ -191,7 +191,8 @@ async function boot() {
 }
 
 function buildChrome() {
-  $('#brand').title = `v${APP_VERSION}` + (READONLY ? '' : '（名稱可在設定修改）');
+  $('#brand').title = READONLY ? '' : '名稱可在設定修改';
+  if (!$('#appVer')) $('#brand').append(h('small', { id: 'appVer', class: 'ver', title: '網頁版本' }, 'v' + APP_VERSION));
   const tabs = $('#viewTabs');
   tabs.replaceChildren(...VIEWS.map(v => h('button', {
     class: 'tab' + (ui.view === v.key ? ' active' : ''), dataset: { view: v.key },
@@ -415,10 +416,10 @@ function cardBody(it, keys) {
         const p = person(ownerOf(k));
         notes.push(isHidden(it, p.key)
           ? h('div', { class: 'quote' }, avatar(p, 'xs'), h('span', { class: 'locked' }, '🔒 簡評先隱藏'))
-          : quoteEl([avatar(p, 'xs'), h('span', {}, it[k])], it[k]));
+          : quoteEl(avatar(p, 'xs'), it[k]));
         break;
       }
-      case 'notes': if (it.notes) notes.push(quoteEl(h('span', {}, '📝 ' + it.notes), it.notes)); break;
+      case 'notes': if (it.notes) notes.push(quoteEl(h('span', {}, '📝'), it.notes)); break;
     }
   }
   return [meta.length ? h('div', { class: 'meta' }, meta) : null, tags, scores.length ? h('div', { class: 'bscores' }, scores) : null, ...notes];
@@ -807,13 +808,26 @@ function refreshDrawer() {
 function autoGrow(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; }
 document.addEventListener('input', e => { if (e.target.matches && e.target.matches('textarea.autogrow')) autoGrow(e.target); });
 
-// 卡片上的簡評：預設最多 2 行，點一下展開／收合（不會打開編輯面板）；滑鼠停著也能看全文
-function quoteEl(kids, full) {
-  const long = (full || '').length > 36 || /\n/.test(full || '');
-  return h('div', {
-    class: 'quote' + (long ? ' long' : ''), title: long ? full : null,
-    onclick: long ? e => { e.stopPropagation(); e.currentTarget.classList.toggle('open'); } : null,
-  }, kids);
+// 卡片上的簡評：預設最多 3 行；真的被截斷時才出現「展開全文」，點了在原地展開（不會打開編輯面板）
+const quoteRO = 'ResizeObserver' in window ? new ResizeObserver(entries => {
+  for (const e of entries) {
+    const span = e.target;
+    if (!span.isConnected) { quoteRO.unobserve(span); continue; }   // 重畫後移除的就不再觀察
+    const q = span.closest('.quote');
+    if (q && !q.classList.contains('open')) q.classList.toggle('clamped', span.scrollHeight > span.clientHeight + 1);
+  }
+}) : null;
+function quoteEl(lead, text) {
+  const span = h('span', {}, text);
+  const more = h('button', { type: 'button', class: 'quote-more' }, '展開全文 ▾');
+  const q = h('div', { class: 'quote' }, lead, h('div', { class: 'quote-body' }, span, more));
+  more.onclick = e => {
+    e.stopPropagation();
+    const open = q.classList.toggle('open');
+    more.textContent = open ? '收合 ▴' : '展開全文 ▾';
+  };
+  if (quoteRO) quoteRO.observe(span);
+  return q;
 }
 
 // 唯讀檢視（訪客）

@@ -154,7 +154,6 @@ main { flex: 1; overflow: auto; position: relative; }
 .mem { display: grid; grid-template-columns: 70px 1fr; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; cursor: pointer; }
 .mem:hover { border-color: var(--muted); }
 .mem-meta { min-width: 0; }
-.quote { font-size: 12px; color: var(--muted); margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* ---------- drawer ---------- */
 .drawer {
@@ -355,9 +354,12 @@ body.readonly #quickAdd, body.readonly #btnMe { display: none !important; }
 /* ---------- 簡評 ---------- */
 textarea.autogrow { resize: vertical; overflow: hidden; min-height: 54px; }
 .quote { color: color-mix(in srgb, var(--text) 82%, transparent); font-size: 12.5px; line-height: 1.5; }
-.quote.long { cursor: pointer; position: relative; }
-.quote.long:not(.open)::after { content: '⌄'; position: absolute; right: 0; bottom: -2px; font-size: 12px; color: var(--muted); background: linear-gradient(90deg, transparent, var(--card-bg, var(--panel)) 40%); padding-left: 14px; }
-.quote.open { -webkit-line-clamp: unset; display: block; }
+.quote-body { min-width: 0; flex: 1; }
+.quote-body > span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
+.quote.open .quote-body > span { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.quote-more { display: none; border: 0; background: none; padding: 2px 0 0; font: inherit; font-size: 12px; font-weight: 700; color: var(--accent); cursor: pointer; }
+.quote-more:hover { text-decoration: underline; }
+.quote.clamped .quote-more, .quote.open .quote-more { display: inline-block; }
 
 /* ---------- 封面主色延伸到卡片 ---------- */
 .gcard, .mem { --card-bg: var(--panel); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; transition: background .4s, border-color .4s, transform .15s; }
@@ -409,3 +411,6 @@ textarea.autogrow { resize: vertical; overflow: hidden; min-height: 54px; }
 }
 
 .tier.on-light, .score-view .tier.on-light { color: #2a1d00; text-shadow: 0 1px 0 rgba(255,255,255,.35) !important; }
+
+/* 版號 */
+.ver { font-size: 11px; font-weight: 500; color: var(--muted); margin-left: 6px; font-variant-numeric: tabular-nums; }
