@@ -343,3 +343,11 @@ body.readonly #quickAdd, body.readonly #btnMe { display: none !important; }
 .view-info dt { color: var(--muted); }
 .view-info dd { margin: 0; }
 .view-note { margin: 0; white-space: pre-wrap; font-size: 14px; line-height: 1.6; }
+
+/* ---------- 排序設定 ---------- */
+.sort-rules { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.sort-rule { display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1.2fr) 34px 34px; gap: 6px; align-items: center; }
+.sort-rule select { width: 100%; min-width: 0; }
+.sort-sp { width: 34px; }
+.sort-n { font-size: 12px; }
+@media (max-width: 760px) { .sort-rule { grid-template-columns: 30px 1fr 1fr 30px 30px; } }

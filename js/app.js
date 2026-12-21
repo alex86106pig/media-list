@@ -76,8 +76,6 @@ const LS = {
 const ui = {
   view: LS.get('view', 'table'),
   filter: LS.get('filter', { q: '', status: [], category: '', origin: '', tag: '' }),
-  sorts: { table: LS.get('sort.table', LS.get('sort', { key: 'updatedAt', dir: -1 })), gallery: LS.get('sort.gallery', LS.get('sort', { key: 'updatedAt', dir: -1 })) },
-  hidden: LS.get('hidden2', DEFAULT_HIDDEN),
   tierPerson: LS.get('tierPerson', 'xu'),
   tierScope: LS.get('tierScope', 'all'),
   boardGroup: LS.get('boardGroup', 'status'),
@@ -88,14 +86,53 @@ const params = new URLSearchParams(location.search);
 const LOCAL_MODE = params.has('local');
 // 沒有 token = 訪客唯讀；?readonly 可強制用唯讀畫面看（測試用）
 const READONLY = params.has('readonly') || (!LOCAL_MODE && !cfg.token);
-const curSort = () => ui.sorts[ui.view] || ui.sorts.table;
-const setSort = v => { ui.sorts[ui.view === 'gallery' ? 'gallery' : 'table'] = v; LS.set('sort.' + (ui.view === 'gallery' ? 'gallery' : 'table'), v); renderMain(); };
+
+// ---- 檢視設定（排序、顯示欄位）：這台裝置的自訂 > 共用預設（存在資料檔，所有人含唯讀訪客）> 內建 ----
+const VIEW_NAMES = { table: '表格', board: '看板', gallery: '封面牆', timeline: '回憶錄' };
+const BUILTIN_VIEW = {
+  table: { sort: [{ key: 'updatedAt', dir: -1 }], hidden: DEFAULT_HIDDEN },
+  board: { sort: [{ key: 'updatedAt', dir: -1 }], fields: DEFAULT_CARD_FIELDS.board },
+  gallery: { sort: [{ key: 'updatedAt', dir: -1 }], fields: DEFAULT_CARD_FIELDS.gallery },
+  timeline: { fields: DEFAULT_CARD_FIELDS.timeline },
+};
+const normSort = v => (Array.isArray(v) ? v : v && v.key ? [v] : []).filter(x => x && x.key).map(x => ({ key: x.key, dir: x.dir < 0 ? -1 : 1 }));
+(function migrateViewPrefs() {   // 舊版存在本機的排序／欄位 → 新格式（只做一次）
+  if (LS.get('viewMigrated', false)) return;
+  const o = {};
+  const add = (v, k, val) => { if (val != null) o[v] = { ...(o[v] || {}), [k]: val }; };
+  add('table', 'sort', LS.get('sort.table', LS.get('sort', null)) && normSort(LS.get('sort.table', LS.get('sort', null))));
+  add('gallery', 'sort', LS.get('sort.gallery', null) && normSort(LS.get('sort.gallery', null)));
+  add('table', 'hidden', LS.get('hidden2', null));
+  for (const v of ['board', 'gallery', 'timeline']) add(v, 'fields', LS.get('fields.' + v, null));
+  for (const [v, c] of Object.entries(o)) LS.set('view.' + v, c);
+  LS.set('viewMigrated', true);
+})();
+const localView = v => LS.get('view.' + v, {});
+const sharedView = v => (store && store.settings.viewDefaults && store.settings.viewDefaults[v]) || {};
+function viewOpt(v, k) {
+  const l = localView(v); if (l[k] !== undefined) return l[k];
+  const sh = sharedView(v); if (sh[k] !== undefined) return sh[k];
+  return BUILTIN_VIEW[v][k];
+}
+function setViewLocal(v, k, val) { const l = localView(v); if (val === undefined) delete l[k]; else l[k] = val; LS.set('view.' + v, l); }
+const isCustom = (v, k) => localView(v)[k] !== undefined;
+function saveShared(v, k) {
+  const all = { ...(store.settings.viewDefaults || {}) };
+  all[v] = { ...(all[v] || {}), [k]: viewOpt(v, k) };
+  store.setSettings({ viewDefaults: all });
+  setViewLocal(v, k, undefined);
+  toast('已存成所有人的預設');
+}
+const sortView = () => (BUILTIN_VIEW[ui.view] && BUILTIN_VIEW[ui.view].sort ? ui.view : 'table');
+const curSort = (v = sortView()) => { const s = normSort(viewOpt(v, 'sort')); return s.length ? s : BUILTIN_VIEW[v].sort; };
+const setSort = (arr, v = sortView()) => { setViewLocal(v, 'sort', normSort(arr)); renderMain(); };
+const hiddenCols = () => viewOpt('table', 'hidden');
 let store;
 
 const $ = s => document.querySelector(s);
 const put = (el, ...kids) => el.replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false));
 const opts = k => (store.settings.options && store.settings.options[k]) || DEFAULT_OPTIONS[k];
-const cardFields = view => LS.get('fields.' + view, DEFAULT_CARD_FIELDS[view]);
+const cardFields = view => viewOpt(view, 'fields');
 
 // 人
 const person = key => {
@@ -224,16 +261,69 @@ function sortVal(it, key) {
   }
 }
 
+// 多重排序：第一條件相同才比第二條件，依此類推；空值永遠排最後
 function sorted(list, sort = curSort()) {
-  const { key, dir } = sort;
-  return [...list].sort((a, b) => {
+  const rules = normSort(sort);
+  const cmp1 = (a, b, { key, dir }) => {
     const va = sortVal(a, key), vb = sortVal(b, key);
     if (va == null && vb == null) return 0;
-    if (va == null) return 1;           // 空值永遠排最後
+    if (va == null) return 1;
     if (vb == null) return -1;
     if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
     return String(va).localeCompare(String(vb), 'zh-Hant') * dir;
-  });
+  };
+  return [...list].sort((a, b) => { for (const r of rules) { const c = cmp1(a, b, r); if (c) return c; } return 0; });
+}
+
+// 可排序的欄位
+const SORT_FIELDS = () => [
+  { key: 'updatedAt', label: '最近更新' }, { key: 'createdAt', label: '新增時間' },
+  ...COLUMNS.filter(c => c.sort !== null && !/Tier$/.test(c.key)),
+];
+const sortLabel = k => { const f = SORT_FIELDS().find(x => x.key === k); return f ? labelOf(f) : k; };
+
+// 工具列的排序按鈕：顯示目前第一條件，多條件時加「＋N」
+function sortBtn(view) {
+  const s = curSort(view);
+  return h('button', { class: 'btn ghost sm', onclick: () => openSortEditor(view), title: s.map(r => sortLabel(r.key) + (r.dir > 0 ? ' ▲' : ' ▼')).join(' → ') },
+    '⇅ ', sortLabel(s[0].key), s[0].dir > 0 ? ' ▲' : ' ▼', s.length > 1 ? ` ＋${s.length - 1}` : '', isCustom(view, 'sort') ? ' •' : '');
+}
+
+// 共用預設的說明與按鈕（排序、欄位設定視窗共用）
+function sharedFooter(view, k, rerender) {
+  const custom = isCustom(view, k);
+  return [
+    h('p', { class: 'muted' }, custom
+      ? '目前是這台裝置自己的設定，只有你看得到。'
+      : (sharedView(view)[k] !== undefined ? '目前用的是共用預設。' : '目前用的是內建預設。'),
+      READONLY ? '' : '按「存成所有人的預設」後，所有人（包含用網址打開的唯讀訪客）都會用這個設定；各自之後再改只影響自己的裝置。'),
+    h('div', { class: 'row end' },
+      custom ? h('button', { class: 'btn ghost sm', onclick: () => { setViewLocal(view, k, undefined); renderMain(); rerender(); } }, '恢復共用預設') : null,
+      READONLY ? null : h('button', { class: 'btn primary sm', onclick: () => { saveShared(view, k); renderMain(); rerender(); } }, '存成所有人的預設')),
+  ];
+}
+
+function openSortEditor(view) {
+  const body = h('div', {});
+  const draw = () => {
+    const rules = curSort(view);
+    const fields = SORT_FIELDS();
+    const upd = next => { setSort(next, view); draw(); };
+    put(body,
+      h('div', { class: 'sort-rules' }, rules.map((r, i) => h('div', { class: 'sort-rule' },
+        h('span', { class: 'muted sort-n' }, i === 0 ? '先依' : '再依'),
+        h('select', { value: r.key, onchange: e => upd(rules.map((x, j) => j === i ? { ...x, key: e.target.value } : x)) },
+          fields.filter(f => f.key === r.key || !rules.some(x => x.key === f.key)).map(f => h('option', { value: f.key }, labelOf(f)))),
+        h('select', { value: String(r.dir), onchange: e => upd(rules.map((x, j) => j === i ? { ...x, dir: Number(e.target.value) } : x)) },
+          h('option', { value: '-1' }, '由大到小／新到舊 ▼'), h('option', { value: '1' }, '由小到大／舊到新 ▲')),
+        i > 0 ? h('button', { class: 'btn ghost sm', title: '往上', onclick: () => { const n = [...rules]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; upd(n); } }, '↑') : h('span', { class: 'sort-sp' }),
+        rules.length > 1 ? h('button', { class: 'btn ghost sm', title: '刪除', onclick: () => upd(rules.filter((_, j) => j !== i)) }, '✕') : h('span', { class: 'sort-sp' })))),
+      rules.length < 5 ? h('button', { class: 'btn ghost sm', onclick: () => { const f = fields.find(f => !rules.some(x => x.key === f.key)); if (f) upd([...rules, { key: f.key, dir: f.num ? -1 : 1 }]); } }, '＋ 新增排序條件') : null,
+      h('p', { class: 'muted' }, '第一個條件相同時，才比下一個條件。空白的值永遠排在最後。', view === 'table' ? '點表頭：設成第一條件（再點一次反向）。' : ''),
+      sharedFooter(view, 'sort', draw));
+  };
+  draw();
+  openModal(`${VIEW_NAMES[view]}：排序`, body);
 }
 
 function renderFilters() {
@@ -297,7 +387,7 @@ function renderMain() {
 }
 function renderEmpty(msg) { $('#main').replaceChildren(h('div', { class: 'empty' }, msg)); }
 
-const fieldsBtn = view => h('button', { class: 'btn ghost sm', onclick: () => openFieldPicker(view) }, '⚙ 顯示欄位');
+const fieldsBtn = view => h('button', { class: 'btn ghost sm', onclick: () => openFieldPicker(view) }, '⚙ 顯示欄位', isCustom(view, view === 'table' ? 'hidden' : 'fields') ? ' •' : '');
 
 // 卡片內容：依該檢視設定的欄位組出來
 function cardBody(it, keys) {
@@ -338,13 +428,6 @@ const mq = window.matchMedia('(max-width: 760px)');
 const isMobile = () => mq.matches;
 mq.addEventListener('change', () => { if (store) renderMain(); });
 
-function sortSelect() {
-  return h('select', {
-    class: 'fsel', value: curSort().key + ':' + curSort().dir,
-    onchange: e => { const [k, d] = e.target.value.split(':'); setSort({ key: k, dir: Number(d) }); },
-  }, [['updatedAt:-1', '最近更新'], ['createdAt:-1', '最近新增'], ['premiere:-1', '首播日（新→舊）'], ['endDate:-1', '看完日期（新→舊）'], ['xuScore:-1', pname('xu') + '評分（高→低）'], ['zhuScore:-1', pname('zhu') + '評分（高→低）'], ['title:1', '名稱']]
-    .map(([v, l]) => h('option', { value: v }, l)));
-}
 
 // 手機版表格：一列一張卡片（封面、名稱、狀態、兩人分數），一樣虛擬捲動
 const MROW_H = 84;
@@ -363,7 +446,7 @@ function renderMobileList() {
   };
   wrap.addEventListener('scroll', () => requestAnimationFrame(draw), { passive: true });
   new ResizeObserver(() => { lastRange = ''; draw(); }).observe(wrap);
-  return h('div', { class: 'table-view' }, h('div', { class: 'view-toolbar' }, h('span', {}, '排序：'), sortSelect()), wrap,
+  return h('div', { class: 'table-view' }, h('div', { class: 'view-toolbar' }, sortBtn('table'), fieldsBtn('table')), wrap,
     rows.length ? null : h('div', { class: 'empty' }, '沒有符合的作品'));
 }
 function mobileRow(it, top) {
@@ -383,21 +466,24 @@ function mobileRow(it, top) {
 
 function renderTable() {
   if (isMobile()) return renderMobileList();
-  const sort = curSort();
-  const cols = COLUMNS.filter(c => !ui.hidden.includes(c.key));
+  const sort = curSort('table');
+  const hidden = hiddenCols();
+  const cols = COLUMNS.filter(c => !hidden.includes(c.key));
   const rows = sorted(filtered());
   const width = cols.reduce((a, c) => a + c.w, 0);
   const tpl = cols.map(c => c.w + 'px').join(' ');
   const head = h('div', { class: 'trow thead', style: { gridTemplateColumns: tpl, width: width + 'px' } },
     cols.map(c => h('div', {
-      class: 'th' + (c.num ? ' num' : '') + (sort.key === c.key ? ' sorted' : ''),
+      class: 'th' + (c.num ? ' num' : '') + (sort.some(r => r.key === c.key) ? ' sorted' : ''),
       onclick: c.sort === null ? null : () => {
-        setSort(sort.key === c.key ? { key: c.key, dir: -sort.dir } : { key: c.key, dir: c.num ? -1 : 1 });
+        // 點表頭：已是第一條件就反向；否則設成第一條件，原本的條件往後排（最多 5 個）
+        setSort(sort[0].key === c.key ? [{ ...sort[0], dir: -sort[0].dir }, ...sort.slice(1)]
+          : [{ key: c.key, dir: c.num ? -1 : 1 }, ...sort.filter(r => r.key !== c.key)].slice(0, 5), 'table');
       },
-    }, labelOf(c), sort.key === c.key ? (sort.dir > 0 ? ' ▲' : ' ▼') : '')));
+    }, labelOf(c), (() => { const i = sort.findIndex(r => r.key === c.key); return i < 0 ? '' : (sort[i].dir > 0 ? ' ▲' : ' ▼') + (sort.length > 1 ? i + 1 : ''); })())));
   const body = h('div', { class: 'tbody', style: { height: rows.length * ROW_H + 'px', width: width + 'px' } });
   const wrap = h('div', { class: 'table-wrap' }, head, body);
-  const toolbar = h('div', { class: 'view-toolbar' }, fieldsBtn('table'), h('span', { class: 'hint' }, READONLY ? '點列看詳細；點欄名排序' : '點列開啟編輯；狀態可直接切換；點欄名排序'));
+  const toolbar = h('div', { class: 'view-toolbar' }, sortBtn('table'), fieldsBtn('table'), h('span', { class: 'hint' }, READONLY ? '點列看詳細；點欄名排序' : '點列開啟編輯；狀態可直接切換；點欄名排序'));
   let lastRange = '';
   const draw = () => {
     const top = wrap.scrollTop - ROW_H;
@@ -446,43 +532,42 @@ function tableRow(it, cols, tpl, top) {
   }, cols.map(c => h('div', { class: 'td' + (c.num ? ' num' : '') + (noteCls.includes(c.key) ? ' note' : ''), title: noteCls.includes(c.key) && !(c.key !== 'notes' && isHidden(it, ownerOf(c.key))) ? (it[c.key] || '') : null }, cell(c))));
 }
 
-// 欄位設定：表格存「隱藏哪些欄」，卡片檢視存「顯示哪些欄位」；存在這台裝置
+// 欄位設定：表格存「隱藏哪些欄」，卡片檢視存「顯示哪些欄位」
 function openFieldPicker(view) {
-  const VIEW_NAMES = { table: '表格', board: '看板', gallery: '封面牆', timeline: '回憶錄' };
-  let body;
-  if (view === 'table') {
-    body = h('div', { class: 'col-picker' }, COLUMNS.filter(c => c.key !== 'title').map(c => h('label', {},
-      h('input', {
-        type: 'checkbox', checked: !ui.hidden.includes(c.key),
-        onchange: e => { ui.hidden = e.target.checked ? ui.hidden.filter(k => k !== c.key) : [...ui.hidden, c.key]; LS.set('hidden2', ui.hidden); renderMain(); },
-      }), ' ', labelOf(c))));
-  } else {
-    const cur = new Set(cardFields(view));
-    body = h('div', { class: 'col-picker' }, CARD_FIELDS.map(f => h('label', {},
-      h('input', {
-        type: 'checkbox', checked: cur.has(f.key),
-        onchange: e => {
-          e.target.checked ? cur.add(f.key) : cur.delete(f.key);
-          LS.set('fields.' + view, CARD_FIELDS.map(x => x.key).filter(k => cur.has(k)));
-          renderMain();
-        },
-      }), ' ', labelOf(f))));
-  }
-  openModal(`${VIEW_NAMES[view]}：顯示欄位`, h('div', {}, body,
-    h('p', { class: 'muted' }, '這個設定只存在這台裝置，兩個人可以各自設定。'),
-    h('div', { class: 'row end' }, h('button', {
-      class: 'btn ghost sm', onclick: () => {
-        if (view === 'table') { ui.hidden = DEFAULT_HIDDEN; LS.set('hidden2', ui.hidden); } else localStorage.removeItem('ml.fields.' + view);
-        closeModal(); renderMain();
-      },
-    }, '恢復預設'))));
+  const k = view === 'table' ? 'hidden' : 'fields';
+  const body = h('div', {});
+  const draw = () => {
+    let picker;
+    if (view === 'table') {
+      const hidden = hiddenCols();
+      picker = h('div', { class: 'col-picker' }, COLUMNS.filter(c => c.key !== 'title').map(c => h('label', {},
+        h('input', {
+          type: 'checkbox', checked: !hidden.includes(c.key),
+          onchange: e => { const cur = hiddenCols(); setViewLocal('table', 'hidden', e.target.checked ? cur.filter(x => x !== c.key) : [...cur, c.key]); renderMain(); draw(); },
+        }), ' ', labelOf(c))));
+    } else {
+      const cur = new Set(cardFields(view));
+      picker = h('div', { class: 'col-picker' }, CARD_FIELDS.map(f => h('label', {},
+        h('input', {
+          type: 'checkbox', checked: cur.has(f.key),
+          onchange: e => {
+            e.target.checked ? cur.add(f.key) : cur.delete(f.key);
+            setViewLocal(view, 'fields', CARD_FIELDS.map(x => x.key).filter(x => cur.has(x)));
+            renderMain(); draw();
+          },
+        }), ' ', labelOf(f))));
+    }
+    put(body, picker, sharedFooter(view, k, draw));
+  };
+  draw();
+  openModal(`${VIEW_NAMES[view]}：顯示欄位`, body);
 }
 
 // ----- 看板（拖曳換狀態） -----
 function renderBoard() {
   const group = ui.boardGroup;
   const groups = opts(group);
-  const list = sorted(filtered(), { key: 'updatedAt', dir: -1 });
+  const list = sorted(filtered(), curSort('board'));
   const keys = cardFields('board');
   const cols = [...groups, ''].map(g => {
     const items = list.filter(it => (it[group] || '') === g);
@@ -508,7 +593,7 @@ function renderBoard() {
       class: 'btn sm ' + (group === k ? 'primary' : 'ghost'),
       onclick: () => { ui.boardGroup = k; LS.set('boardGroup', k); renderMain(); },
     }, LIST_NAMES[k])),
-    h('span', { class: 'sep' }), fieldsBtn('board'),
+    h('span', { class: 'sep' }), sortBtn('board'), fieldsBtn('board'),
     READONLY ? null : h('span', { class: 'hint' }, isMobile() ? '用卡片下方的選單換欄' : '拖曳卡片可直接改分組'));
   return h('div', { class: 'board-view' }, toolbar, h('div', { class: 'board' }, cols));
 }
@@ -530,13 +615,12 @@ function boardCard(it, keys, group) {
 
 // ----- 封面牆 -----
 function renderGallery() {
-  const sortSel = sortSelect();
-  const list = sorted(filtered());
+  const list = sorted(filtered(), curSort('gallery'));
   const keys = cardFields('gallery');
   const grid = h('div', { class: 'gallery' }, list.map(it => h('div', { class: 'gcard', onclick: () => openDrawer(it.id) },
     coverEl(it, 'poster'),
     h('div', { class: 'gmeta' }, h('div', { class: 'gtitle' }, it.title), cardBody(it, keys)))));
-  return h('div', { class: 'gallery-view' }, h('div', { class: 'view-toolbar' }, h('span', {}, '排序：'), sortSel, h('span', { class: 'sep' }), fieldsBtn('gallery')), grid, list.length ? null : h('div', { class: 'empty' }, '沒有符合的作品'));
+  return h('div', { class: 'gallery-view' }, h('div', { class: 'view-toolbar' }, sortBtn('gallery'), fieldsBtn('gallery')), grid, list.length ? null : h('div', { class: 'empty' }, '沒有符合的作品'));
 }
 
 // ----- Tier List -----
