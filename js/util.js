@@ -33,25 +33,41 @@ export function hours(item) {
   return Math.round(item.episodes * item.minutes / 60 * 10) / 10;
 }
 
-export const TIERS = [
-  { key: 'SSS', min: 9.5, label: 'SSS', desc: '神作', color: '#e5484d' },
-  { key: 'S', min: 8.5, label: 'S', desc: '超好看', color: '#e2a336' },
-  { key: 'A', min: 7.5, label: 'A', desc: '好看', color: '#8e4ec6' },
-  { key: 'B', min: 6.5, label: 'B', desc: '還不錯', color: '#3e63dd' },
-  { key: 'C', min: 5.5, label: 'C', desc: '微妙', color: '#30a46c' },
-  { key: 'D', min: 4.5, label: 'D', desc: '不太行', color: '#7c7c85' },
-  { key: 'E', min: -Infinity, label: 'E', desc: '大便', color: '#8d6346' },
+// Tier 預設值（可在設定裡改）。最後一級不看門檻，低於其他級的都歸它
+export const DEFAULT_TIERS = [
+  { label: 'SSS', min: 9.5, desc: '神作', color: '#e5484d' },
+  { label: 'S', min: 8.5, desc: '超好看', color: '#e2a336' },
+  { label: 'A', min: 7.5, desc: '好看', color: '#8e4ec6' },
+  { label: 'B', min: 6.5, desc: '還不錯', color: '#3e63dd' },
+  { label: 'C', min: 5.5, desc: '微妙', color: '#30a46c' },
+  { label: 'D', min: 4.5, desc: '不太行', color: '#7c7c85' },
+  { label: 'E', min: 0, desc: '大便', color: '#8d6346' },
 ];
+let tiers = DEFAULT_TIERS;
+export function setTiers(t) {
+  const list = Array.isArray(t) && t.length ? t : DEFAULT_TIERS;
+  tiers = [...list].sort((a, b) => b.min - a.min);
+}
+export const getTiers = () => tiers;
 
 export function tierOf(score) {
   if (!isNum(score)) return null;
-  return TIERS.find(t => score >= t.min);
+  return tiers.find(t => score >= t.min) || tiers[tiers.length - 1];
+}
+
+// 標籤顏色（沿用 Notion 的色名）
+export const COLOR_NAMES = { default: '預設', gray: '灰', brown: '棕', orange: '橘', yellow: '黃', green: '綠', blue: '藍', purple: '紫', pink: '粉紅', red: '紅' };
+const AUTO = ['blue', 'green', 'orange', 'purple', 'pink', 'red', 'yellow', 'brown', 'gray'];
+export function autoColor(text) {
+  let n = 0;
+  for (const ch of String(text)) n = (n * 31 + ch.codePointAt(0)) >>> 0;
+  return AUTO[n % AUTO.length];
 }
 
 export function tierBadge(score) {
   const t = tierOf(score);
   if (!t) return h('span', { class: 'tier none' }, '未評');
-  return h('span', { class: 'tier', style: { background: t.color }, title: `${t.label} Tier（${t.desc}）` }, t.label);
+  return h('span', { class: 'tier', style: { background: t.color }, title: `${t.label} Tier${t.desc ? `（${t.desc}）` : ''}` }, t.label);
 }
 
 export function todayISO() {

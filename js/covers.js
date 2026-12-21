@@ -53,20 +53,23 @@ function fill(el) {
   const cover = el.dataset.cover;
   const img = el.querySelector('img');
   const show = url => { img.src = url; img.onload = () => el.classList.add('loaded'); };
-  if (cover.startsWith('covers/')) loadRepoCover(cover).then(show).catch(() => el.classList.add('broken'));
+  if (!/^https?:/i.test(cover)) loadRepoCover(cover).then(show).catch(() => el.classList.add('broken'));
   else {
     const u = safeHttpUrl(cover);
     if (u) { img.referrerPolicy = 'no-referrer'; img.onerror = () => el.classList.add('broken'); show(u); }
   }
 }
 
-// 回傳一個封面元素；沒封面就顯示名稱首字
-export function coverEl(item, cls = '') {
-  const initial = (item.title || '?').trim().slice(0, 1);
-  const el = h('div', { class: `cover ${cls}` }, h('span', { class: 'cover-ph' }, initial), h('img', { alt: '', loading: 'lazy', decoding: 'async' }));
-  if (item.cover) {
-    el.dataset.cover = item.cover;
+// 圖片元素：src 可以是 repo 內路徑（covers/…、avatars/…）或 https 網址；沒有圖就顯示文字
+export function imgEl(src, cls, placeholder) {
+  const el = h('div', { class: `cover ${cls}` }, h('span', { class: 'cover-ph' }, placeholder), h('img', { alt: '', loading: 'lazy', decoding: 'async' }));
+  if (src) {
+    el.dataset.cover = src;
     if (io) io.observe(el); else fill(el);
   }
   return el;
+}
+
+export function coverEl(item, cls = '') {
+  return imgEl(item.cover, cls, (item.title || '?').trim().slice(0, 1));
 }
