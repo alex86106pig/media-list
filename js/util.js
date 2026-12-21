@@ -78,19 +78,32 @@ export function scoreRing(score, size = 28) {
   const pct = Math.max(0, Math.min(10, score)) * 10;
   const svg = document.createElementNS(SVGNS, 'svg');
   svg.setAttribute('viewBox', '0 0 36 36'); svg.setAttribute('width', size); svg.setAttribute('height', size);
-  svg.setAttribute('class', 'ring');
+  const fx = fxLevel(score);
+  svg.setAttribute('class', 'ring' + (fx ? ` fx fx-${fx}` : ''));
+  if (t) svg.style.setProperty('--tc', t.color);
   const c = (cls, extra) => { const e = document.createElementNS(SVGNS, 'circle'); e.setAttribute('cx', 18); e.setAttribute('cy', 18); e.setAttribute('r', 15.9155); e.setAttribute('class', cls); for (const [k, v] of Object.entries(extra || {})) e.setAttribute(k, v); return e; };
   svg.append(c('ring-bg'), c('ring-fg', { 'stroke-dasharray': `${pct} 100`, stroke: t ? t.color : 'currentColor' }));
+  if (fx && fx <= 2) svg.append(c('ring-shine', { 'stroke-dasharray': '7 93' }));   // 繞圈的光點
   const txt = document.createElementNS(SVGNS, 'text');
   txt.setAttribute('x', 18); txt.setAttribute('y', 18); txt.setAttribute('class', 'ring-t');
   txt.textContent = Number.isInteger(score) ? score : score.toFixed(1);
   svg.append(txt);
   return svg;
 }
+// 特效等級：前三個 Tier（預設 SSS／S／A）分別是 1／2／3，其餘沒有
+export function fxLevel(score) {
+  const t = tierOf(score);
+  if (!t || tiers.length < 4) return 0;
+  const i = tiers.indexOf(t);
+  return i < 3 ? i + 1 : 0;
+}
+
 // 圓環 + Tier 標籤
 export function scoreView(score, size) {
   if (!isNum(score)) return null;
-  return h('span', { class: 'score-view', title: `${score} 分` }, scoreRing(score, size), tierBadge(score));
+  const fx = fxLevel(score);
+  return h('span', { class: 'score-view' + (fx ? ` fx-${fx}` : ''), title: `${score} 分` }, scoreRing(score, size), tierBadge(score),
+    fx === 1 ? [h('i', { class: 'spark s1' }, '✦'), h('i', { class: 'spark s2' }, '✦'), h('i', { class: 'spark s3' }, '✧')] : null);
 }
 
 export function todayISO() {

@@ -41,6 +41,32 @@ function loadRepoCover(path) {
   return p;
 }
 
+// 從封面取主色，淡淡鋪到所在的卡片（封面牆、回憶錄）
+const tints = new Map();
+function coverTint(img) {
+  const c = document.createElement('canvas'); c.width = c.height = 24;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(img, 0, 0, 24, 24);
+  const d = x.getImageData(0, 0, 24, 24).data;   // 跨網域圖會丟錯，外面接住
+  let r = 0, g = 0, b = 0, w = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const R = d[i], G = d[i + 1], B = d[i + 2];
+    const mx = Math.max(R, G, B), mn = Math.min(R, G, B);
+    const sat = mx ? (mx - mn) / mx : 0, lum = (mx + mn) / 510;
+    const wt = 0.03 + sat * sat * (1 - Math.abs(lum - 0.5) * 1.4);   // 偏好鮮豔、不要太暗太亮的顏色
+    if (wt <= 0) continue;
+    r += R * wt; g += G * wt; b += B * wt; w += wt;
+  }
+  return w ? `${Math.round(r / w)}, ${Math.round(g / w)}, ${Math.round(b / w)}` : null;
+}
+function applyTint(el, img, key) {
+  const card = el.closest('.gcard, .mem');
+  if (!card) return;
+  let t = tints.get(key);
+  if (t === undefined) { try { t = coverTint(img); } catch { t = null; } tints.set(key, t); }
+  if (t) { card.style.setProperty('--tint', t); card.classList.add('tinted'); }
+}
+
 const io = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
   for (const e of entries) {
     if (!e.isIntersecting) continue;
@@ -52,7 +78,7 @@ const io = 'IntersectionObserver' in window ? new IntersectionObserver(entries =
 function fill(el) {
   const cover = el.dataset.cover;
   const img = el.querySelector('img');
-  const show = url => { img.src = url; img.onload = () => el.classList.add('loaded'); };
+  const show = url => { img.src = url; img.onload = () => { el.classList.add('loaded'); applyTint(el, img, cover); }; };
   if (!/^https?:/i.test(cover)) loadRepoCover(cover).then(show).catch(() => el.classList.add('broken'));
   else {
     const u = safeHttpUrl(cover);

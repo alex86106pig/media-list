@@ -43,3 +43,4 @@ python -m http.server 5173
 - `js/lookup.js`：TMDB / AniList 查詢與欄位對應
 - `js/covers.js`：封面讀取與 Cache Storage 快取
 - `js/app.js`：畫面
+- `tools/bump-version.py`：發佈前執行，更新 index.html 的版本號，讓瀏覽器馬上載入新版

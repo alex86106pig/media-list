@@ -413,10 +413,10 @@ function cardBody(it, keys) {
         const p = person(ownerOf(k));
         notes.push(isHidden(it, p.key)
           ? h('div', { class: 'quote' }, avatar(p, 'xs'), h('span', { class: 'locked' }, '🔒 簡評先隱藏'))
-          : h('div', { class: 'quote' }, avatar(p, 'xs'), h('span', {}, it[k])));
+          : quoteEl([avatar(p, 'xs'), h('span', {}, it[k])], it[k]));
         break;
       }
-      case 'notes': if (it.notes) notes.push(h('div', { class: 'quote' }, h('span', {}, '📝 ' + it.notes))); break;
+      case 'notes': if (it.notes) notes.push(quoteEl(h('span', {}, '📝 ' + it.notes), it.notes)); break;
     }
   }
   return [meta.length ? h('div', { class: 'meta' }, meta) : null, tags, scores.length ? h('div', { class: 'bscores' }, scores) : null, ...notes];
@@ -676,7 +676,11 @@ function renderTimeline() {
           h('span', {}, h('b', {}, Math.round(hrs)), ' 小時'),
           people().map(pp => h('span', { class: 'stat-p' }, avatar(pp, 'xs'), pp.name + '平均 ', h('b', {}, avg(items, pp.key + 'Score')))))),
       [...months].map(([m, its]) => h('div', { class: 'month' },
-        h('div', { class: 'month-label' }, ymLabel(m + '-01')),
+        h('div', { class: 'month-label' }, h('b', {}, ymLabel(m + '-01')),
+          h('div', { class: 'mstats' },
+            h('span', {}, its.length + ' 部'),
+            (() => { const hm = its.reduce((a, it) => a + (hours(it) || 0), 0); return hm ? h('span', {}, Math.round(hm) + ' 小時') : null; })(),
+            people().map(pp => { const v = avg(its, pp.key + 'Score'); return v === '—' ? null : h('span', { class: 'mstat-p' }, avatar(pp, 'xs'), v); }))),
         h('div', { class: 'month-items' }, its.map(it => h('div', { class: 'mem', onclick: () => openDrawer(it.id) },
           coverEl(it, 'poster'),
           h('div', { class: 'mem-meta' },
@@ -763,7 +767,7 @@ function refreshDrawer() {
     h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { peek(it.id); refreshDrawer(); renderMain(); } }, '還是要看')) : h('div', { class: 'person' + (p.key === me() ? ' mine' : '') },
     h('div', { class: 'person-head' }, avatar(p, 'md'), h('b', {}, p.name), p.key === me() ? h('span', { class: 'muted' }, '（我）') : null, h('span', { class: 'grow' }), scoreView(it[p.key + 'Score'], 40)),
     field('評分（0–10）', num(p.key + 'Score', { min: 0, max: 10, step: 0.5 })),
-    field('簡評', h('textarea', { rows: 2, onchange: e => set(p.key + 'Note', e.target.value.trim()) }, it[p.key + 'Note'] || '')));
+    field('簡評', h('textarea', { rows: 2, class: 'autogrow', onchange: e => set(p.key + 'Note', e.target.value.trim()) }, it[p.key + 'Note'] || '')));
   const hrs = hours(it);
   const coverBox = h('div', { class: 'cover-edit' }, coverEl(it, 'poster big'),
     h('div', { class: 'cover-actions' },
@@ -790,10 +794,24 @@ function refreshDrawer() {
         field('看完日期', date('endDate'))),
       field('標籤', tagBox),
       h('div', { class: 'grid2 scores-sec' }, orderedPeople().map(scoreBlock)),
-      field('備註', h('textarea', { rows: 3, onchange: e => set('notes', e.target.value.trim()) }, it.notes || '')),
+      field('備註', h('textarea', { rows: 3, class: 'autogrow', onchange: e => set('notes', e.target.value.trim()) }, it.notes || '')),
       h('div', { class: 'drawer-foot' },
         h('span', { class: 'muted' }, it.tmdb ? `TMDB ${it.tmdb}` : it.anilist ? `AniList ${it.anilist}` : '', it.updatedAt ? ` · 更新 ${new Date(it.updatedAt).toLocaleString('zh-TW')}` : ''),
         h('button', { class: 'btn danger sm', onclick: () => { if (confirm(`刪除「${it.title}」？`)) { store.remove(it.id); closeDrawer(); render(); toast('已刪除'); } } }, '刪除'))));
+  requestAnimationFrame(() => d.querySelectorAll('textarea.autogrow').forEach(autoGrow));
+}
+
+// 文字框依內容自動長高
+function autoGrow(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; }
+document.addEventListener('input', e => { if (e.target.matches && e.target.matches('textarea.autogrow')) autoGrow(e.target); });
+
+// 卡片上的簡評：預設最多 2 行，點一下展開／收合（不會打開編輯面板）；滑鼠停著也能看全文
+function quoteEl(kids, full) {
+  const long = (full || '').length > 36 || /\n/.test(full || '');
+  return h('div', {
+    class: 'quote' + (long ? ' long' : ''), title: long ? full : null,
+    onclick: long ? e => { e.stopPropagation(); e.currentTarget.classList.toggle('open'); } : null,
+  }, kids);
 }
 
 // 唯讀檢視（訪客）

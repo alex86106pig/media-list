@@ -6,7 +6,7 @@
 <title>Our Media List</title>
 <meta name="theme-color" content="#16161a">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>">
-<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/app.css?v=20261221135241">
 </head>
 <body>
 <header class="topbar">
@@ -29,6 +29,14 @@
 <div class="backdrop" id="backdrop"></div>
 <div class="modal-host" id="modalHost"></div>
 <div class="toast" id="toast"></div>
-<script type="module" src="js/app.js"></script>
+<script type="importmap">
+{ "imports": {
+  "./js/util.js": "./js/util.js?v=20261221135241",
+  "./js/store.js": "./js/store.js?v=20261221135241",
+  "./js/covers.js": "./js/covers.js?v=20261221135241",
+  "./js/lookup.js": "./js/lookup.js?v=20261221135241"
+} }
+</script>
+<script type="module" src="js/app.js?v=20261221135241"></script>
 </body>
 </html>
