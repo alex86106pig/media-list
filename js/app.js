@@ -1091,7 +1091,8 @@ function buildPlayer(d, it, t, autoplay) {
   loadYT().then(YT => {
     if (!player.holder || !player.holder.contains(target)) return;   // 已經換別部了
     player.yt = new YT.Player(target, {
-      width: 192, height: 108, videoId: player.videoId, host: 'https://www.youtube-nocookie.com',
+      // 有 YouTube Premium 的裝置用一般網域，才帶得到登入狀態、不播廣告
+      width: 192, height: 108, videoId: player.videoId, host: LS.get('ytPremium', false) ? 'https://www.youtube.com' : 'https://www.youtube-nocookie.com',
       playerVars: { start: Math.floor(t.start || 0), autoplay: autoplay ? 1 : 0, playsinline: 1, rel: 0 },
       events: { onError: e => { player.err = e.data; const cur = store.items.find(x => x.id === player.itemId); if (cur) drawPlayerControls(cur); } },
     });
@@ -1513,6 +1514,7 @@ function openSettings() {
   const siteTitle = h('input', { type: 'text', value: s.siteTitle || 'Our Media List', maxlength: 40 });
   const ytKey = h('input', { type: 'password', value: LS.get('ytKey', ''), placeholder: 'YouTube Data API v3 金鑰', autocomplete: 'off' });
   const autoplay = h('input', { type: 'checkbox', checked: LS.get('autoplay', true) });
+  const ytPremium = h('input', { type: 'checkbox', checked: LS.get('ytPremium', false) });
   const tmdb = h('input', { type: 'password', value: draft.tmdbKey, placeholder: 'TMDB API Key（v3）或 Read Access Token', autocomplete: 'off', onchange: e => { draft.tmdbKey = e.target.value.trim(); } });
 
   const save = () => {
@@ -1526,6 +1528,7 @@ function openSettings() {
     LS.set('tmdbKey', tmdb.value.trim());
     LS.set('ytKey', ytKey.value.trim());
     LS.set('autoplay', autoplay.checked);
+    LS.set('ytPremium', ytPremium.checked);
     store.setSettings({ siteTitle: siteTitle.value.trim() || 'Our Media List', tmdbKey: undefined, options, optionColors, people, tiers: draft.tiers.map(({ label, desc, min, color }) => ({ label, desc, min, color })) });
     closeModal(); render(); if (ui.editingId) refreshDrawer(); toast('設定已儲存');
   };
@@ -1540,6 +1543,7 @@ function openSettings() {
     h('p', { class: 'muted' }, '到 themoviedb.org 註冊 → Settings → API 申請。沒填也能查動畫（AniList）。'),
     h('h4', {}, '主題曲'),
     h('label', { class: 'blind-opt' }, autoplay, ' 打開作品時自動播放主題曲（只存在這台裝置；手機瀏覽器可能會擋，要自己按播放）'),
+    h('label', { class: 'blind-opt' }, ytPremium, ' 我有 YouTube Premium（只存在這台裝置；這個瀏覽器要登入 YouTube，播放主題曲就不會有廣告）'),
     h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'YouTube 金鑰（選填，只存在這台裝置）'), ytKey),
     h('p', { class: 'muted' }, '填了之後「🔍 找主題曲」可以直接列出 YouTube 搜尋結果。申請：Google Cloud Console → 建立專案 → 啟用「YouTube Data API v3」→ 憑證 → 建立 API 金鑰（建議把金鑰限制在這個網站網址）。沒填也能用，會改開 YouTube 搜尋頁。'),
     h('div', { class: 'row end sticky-save' }, h('button', { class: 'btn ghost', onclick: closeModal }, '取消'), h('button', { class: 'btn primary', onclick: save }, '儲存設定')),

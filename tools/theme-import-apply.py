@@ -30,6 +30,27 @@ def start_of(u):
     return (int(m[1] or 0) * 3600 + int(m[2] or 0) * 60 + int(m[3])) if m else 0
 
 
+_ydl = None
+
+
+def yt_info(vid):
+    # 自己貼的網址沒有歌名：用 yt-dlp 讀影片標題與頻道（不需金鑰）
+    global _ydl
+    try:
+        if _ydl is None:
+            import yt_dlp
+            _ydl = yt_dlp.YoutubeDL({'quiet': True, 'no_warnings': True, 'extract_flat': True, 'skip_download': True})
+        i = _ydl.extract_info(f'https://www.youtube.com/watch?v={vid}', download=False, process=False)
+        return i.get('title') or '', i.get('channel') or i.get('uploader') or ''
+    except Exception:
+        return '', ''
+
+
+def clean_artist(a):
+    a = re.sub(r' - Topic$', '', a or '').strip()
+    return re.split(r' and (?:\d+ more|.+)$', a)[0].strip()
+
+
 added = skipped = missing = 0
 for s in sel:
     it = by_id.get(s['itemId'])
@@ -39,7 +60,11 @@ for s in sel:
     themes = it.setdefault('themes', [])
     if not vid or any(yt_id(t.get('url', '')) == vid for t in themes):
         skipped += 1; continue
-    themes.append({'id': secrets.token_hex(16), 'kind': s['kind'], 'title': s.get('title') or '', 'artist': s.get('artist') or '',
+    title, artist = s.get('title') or '', s.get('artist') or ''
+    if not title:
+        title, artist = yt_info(vid)
+        print(f'  補標題：{s.get("itemTitle")} → {title or "（讀不到）"}')
+    themes.append({'id': secrets.token_hex(16), 'kind': s['kind'], 'title': title, 'artist': clean_artist(artist),
                    'url': f'https://www.youtube.com/watch?v={vid}', 'start': start_of(s['url'])})
     it['updatedAt'] = now
     added += 1
