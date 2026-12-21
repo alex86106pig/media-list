@@ -267,6 +267,8 @@ function updateCount() { const c = $('#fCount'); if (c) c.textContent = `${filte
 function render() {
   if (!store) return;
   setTiers(store.settings.tiers);
+  const title = store.settings.siteTitle || 'Our Media List';
+  $('#brandText').textContent = title; document.title = title;
   fillStatusSelect();
   const m = me();
   put($('#btnMe'), m ? [avatar(person(m), 'xs'), person(m).name, blindOn() ? ' 🔒' : ''] : '我是誰？');
@@ -871,6 +873,7 @@ function openSettings() {
     return h('details', { class: 'opt-group' }, h('summary', {}, LIST_NAMES[k], h('span', { class: 'muted' }, ` （${draft.lists[k].length}）`)), box);
   });
 
+  const siteTitle = h('input', { type: 'text', value: s.siteTitle || 'Our Media List', maxlength: 40 });
   const tmdb = h('input', { type: 'password', value: draft.tmdbKey, placeholder: 'TMDB API Key（v3）或 Read Access Token', autocomplete: 'off', onchange: e => { draft.tmdbKey = e.target.value.trim(); } });
 
   const save = () => {
@@ -881,11 +884,12 @@ function openSettings() {
       optionColors[k] = Object.fromEntries(list.map(o => [o.name, o.color]));
     }
     const people = Object.fromEntries(PERSON_KEYS.map(k => [k, { name: draft.people[k].name, avatar: draft.people[k].avatar || '' }]));
-    store.setSettings({ tmdbKey: tmdb.value.trim(), options, optionColors, people, tiers: draft.tiers.map(({ label, desc, min, color }) => ({ label, desc, min, color })) });
+    store.setSettings({ siteTitle: siteTitle.value.trim() || 'Our Media List', tmdbKey: tmdb.value.trim(), options, optionColors, people, tiers: draft.tiers.map(({ label, desc, min, color }) => ({ label, desc, min, color })) });
     closeModal(); render(); if (ui.editingId) refreshDrawer(); toast('設定已儲存');
   };
 
   openModal('設定', h('div', { class: 'settings' },
+    h('h4', {}, '網站名稱'), siteTitle,
     h('h4', {}, '我們'), peopleBox,
     h('h4', {}, 'Tier 分級'), h('p', { class: 'muted' }, '評分 ≥ 最低分就歸到那一級，由高到低判斷。'), tierBox,
     h('h4', {}, '選項與顏色'), h('p', { class: 'muted' }, '點開各類別修改名稱、顏色、順序。改名不會自動更新已填的作品。'), listBoxes,
