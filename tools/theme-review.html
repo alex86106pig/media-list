@@ -78,7 +78,13 @@ function render() {
         const k = it.itemId + '|' + i, name = 'r' + k;
         const cur = sel[k] || { v: '' };
         const custom = $('input', { type: 'url', placeholder: '或貼上 YouTube 網址（選這個會用網址）', value: cur.url || '' });
-        custom.oninput = () => { const m = custom.value.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/); sel[k] = m ? { v: m[1], url: custom.value.trim(), custom: true } : { v: '' }; save(); render(); };
+        // 只更新這一列的勾選，不重畫整頁（重畫會跳回最上面）
+        custom.oninput = () => {
+          const m = custom.value.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/);
+          sel[k] = m ? { v: m[1], url: custom.value.trim(), custom: true } : { v: '' };
+          save();
+          document.getElementsByName(name).forEach(r => { r.checked = !m && r.closest('label.none') !== null; });
+        };
         return $('div', { class: 'row' },
           $('div', { class: 'lbl' }, r.kind, '　', $('span', { class: 'meta' }, r.label)),
           $('div', { class: 'opts' },
@@ -96,6 +102,8 @@ function render() {
   count();
 }
 document.getElementById('filter').onchange = render;
+let scrollT;
+addEventListener('scroll', () => { clearTimeout(scrollT); scrollT = setTimeout(() => sessionStorage.setItem('themeReview.y', String(scrollY)), 200); });
 document.getElementById('export').onclick = () => {
   const out = [];
   for (const it of data) it.rows.forEach((r, i) => {
@@ -113,6 +121,9 @@ fetch('../data/theme-import/candidates.json', { cache: 'no-store' }).then(r => r
   data = j;
   if (!sel) { sel = defaults(); save(); }
   render();
+  // 重新整理後回到原本捲動的位置
+  const y = Number(sessionStorage.getItem('themeReview.y') || 0);
+  if (y) requestAnimationFrame(() => scrollTo(0, y));
 }).catch(e => { document.getElementById('list').textContent = '讀不到 candidates.json：' + e.message; });
 </script>
 </body>
