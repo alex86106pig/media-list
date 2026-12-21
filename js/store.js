@@ -8,11 +8,12 @@ const DATA_PATH = 'media.json';
 const CACHE_KEY = 'ml.cache.v1';
 
 export class Store {
-  constructor({ token, repo, mode = 'github', localBase = 'data/' }) {
+  constructor({ token, repo, mode = 'github', localBase = 'data/', branch = '' }) {
     this.token = token;
     this.repo = repo;          // "owner/name"
     this.mode = mode;          // 'github' | 'local'（本機測試用，不寫回）
     this.localBase = localBase;
+    this.branch = branch;      // 測試用；空字串 = 預設分支
     this.data = { version: 1, settings: {}, items: [], deleted: {} };
     this.sha = null;
     this.changed = new Set();  // 本機改過、尚未成功寫回的作品 id
@@ -64,7 +65,7 @@ export class Store {
       const r = await fetch(`${this.localBase}${DATA_PATH}`, { cache: 'no-store' });
       return { data: normalize(await r.json()), sha: 'local' };
     }
-    const meta = await (await this.api(`contents/${DATA_PATH}`)).json();
+    const meta = await (await this.api(`contents/${DATA_PATH}${this.branch ? '?ref=' + this.branch : ''}`)).json();
     let text;
     if (meta.content && meta.encoding === 'base64') text = b64ToUtf8(meta.content);
     else {
@@ -172,7 +173,7 @@ export class Store {
           const res = await this.api(`contents/${DATA_PATH}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message: msg, content: utf8ToB64(body), sha: this.sha }),
+            body: JSON.stringify({ message: msg, content: utf8ToB64(body), sha: this.sha, ...(this.branch && { branch: this.branch }) }),
           });
           const j = await res.json();
           this.sha = j.content.sha;
