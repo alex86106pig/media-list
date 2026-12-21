@@ -64,10 +64,18 @@ export function autoColor(text) {
   return AUTO[n % AUTO.length];
 }
 
+// 顏色夠亮就改用深色字（例如金色的 S），不然白字看不清楚
+function isLight(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return false;
+  const n = parseInt(m[1], 16), lin = c => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const L = 0.2126 * lin(n >> 16) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+  return L > 0.32;
+}
 export function tierBadge(score) {
   const t = tierOf(score);
   if (!t) return h('span', { class: 'tier none' }, '未評');
-  return h('span', { class: 'tier', style: { background: t.color }, title: `${t.label} Tier${t.desc ? `（${t.desc}）` : ''}` }, t.label);
+  return h('span', { class: 'tier' + (isLight(t.color) ? ' on-light' : ''), style: { background: t.color }, title: `${t.label} Tier${t.desc ? `（${t.desc}）` : ''}` }, t.label);
 }
 
 // 分數圓環：10 分 = 一整圈，顏色跟 Tier 走
