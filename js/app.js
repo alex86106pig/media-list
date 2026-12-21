@@ -1014,8 +1014,34 @@ const defaultKind = it => /動畫/.test(it.category || '') ? '片頭曲' : '主�
 const musicMark = it => playable(it).length ? h('span', { class: 'music-mark', title: '有主題曲' }, '🎵') : null;
 
 // 抽屜內容掛載：播放器列留在原處（iframe 一被移出畫面就會重載、音樂中斷），只換掉其他部分
+// 抽屜寬度：拖左邊緣調整，雙擊恢復；記在這台裝置
+const DRAWER_MIN = 380;
+function setDrawerW(w) {
+  if (!w) { document.documentElement.style.removeProperty('--drawer-w'); return; }
+  document.documentElement.style.setProperty('--drawer-w', Math.round(Math.max(DRAWER_MIN, Math.min(w, window.innerWidth - 60))) + 'px');
+}
+setDrawerW(LS.get('drawerW', 0));
+function drawerGrip(d) {
+  let g = d.querySelector(':scope > .drawer-resize');
+  if (g) return g;
+  g = h('div', { class: 'drawer-resize', title: '拖曳調整寬度（雙擊恢復）' });
+  g.addEventListener('pointerdown', e => {
+    e.preventDefault(); g.setPointerCapture(e.pointerId); d.classList.add('resizing');
+    const move = ev => setDrawerW(window.innerWidth - ev.clientX);
+    const up = () => {
+      g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up); d.classList.remove('resizing');
+      LS.set('drawerW', parseInt(getComputedStyle(document.documentElement).getPropertyValue('--drawer-w')) || 0);
+    };
+    g.addEventListener('pointermove', move); g.addEventListener('pointerup', up);
+  });
+  g.addEventListener('dblclick', () => { setDrawerW(0); LS.set('drawerW', 0); });
+  d.prepend(g);
+  return g;
+}
+
 function mountDrawer(d, it, ...parts) {
-  for (const c of [...d.children]) if (c !== player.bar) c.remove();
+  const grip = drawerGrip(d);
+  for (const c of [...d.children]) if (c !== player.bar && c !== grip) c.remove();
   for (const p of parts) d.insertBefore(p, player.bar && player.bar.parentNode === d ? player.bar : null);
   syncPlayer(d, it);
 }
