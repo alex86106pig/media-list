@@ -1,0 +1,229 @@
+// 資料儲存：GitHub 私人 repo 的 media.json（Contents API）
+// - 每次儲存 = 一次 commit，衝突時（對方也剛存過）自動拉最新版合併後重試
+// - 合併以「單筆作品」為單位：本機改過的那幾筆蓋掉遠端，其他以遠端為準
+import { utf8ToB64, b64ToUtf8, b64encodeBytes } from './util.js';
+
+const API = 'https://api.github.com';
+const DATA_PATH = 'media.json';
+const CACHE_KEY = 'ml.cache.v1';
+
+export class Store {
+  constructor({ token, repo, mode = 'github', localBase = 'data/' }) {
+    this.token = token;
+    this.repo = repo;          // "owner/name"
+    this.mode = mode;          // 'github' | 'local'（本機測試用，不寫回）
+    this.localBase = localBase;
+    this.data = { version: 1, settings: {}, items: [], deleted: {} };
+    this.sha = null;
+    this.changed = new Set();  // 本機改過、尚未成功寫回的作品 id
+    this.settingsChanged = false;
+    this.saving = null;
+    this.onStatus = () => {};
+    this.onRemoteChange = () => {};
+  }
+
+  headers(extra) {
+    return {
+      Authorization: `Bearer ${this.token}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      ...extra,
+    };
+  }
+
+  async api(path, opts = {}) {
+    const res = await fetch(`${API}/repos/${this.repo}/${path}`, {
+      cache: 'no-store',
+      ...opts,
+      headers: this.headers(opts.headers),
+    });
+    if (!res.ok) {
+      const err = new Error(`GitHub ${res.status}`);
+      err.status = res.status;
+      try { err.detail = (await res.json()).message; } catch { /* ignore */ }
+      throw err;
+    }
+    return res;
+  }
+
+  // ---- 讀取 ----
+  loadCache() {
+    try {
+      const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+      if (c && c.repo === this.repo && c.data) { this.data = normalize(c.data); this.sha = c.sha; return true; }
+    } catch { /* ignore */ }
+    return false;
+  }
+
+  saveCache() {
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ repo: this.repo, sha: this.sha, data: this.data })); } catch { /* 容量滿就算了 */ }
+  }
+
+  async fetchRemote() {
+    if (this.mode === 'local') {
+      const r = await fetch(`${this.localBase}${DATA_PATH}`, { cache: 'no-store' });
+      return { data: normalize(await r.json()), sha: 'local' };
+    }
+    const meta = await (await this.api(`contents/${DATA_PATH}`)).json();
+    let text;
+    if (meta.content && meta.encoding === 'base64') text = b64ToUtf8(meta.content);
+    else {
+      // 超過 1 MB 時 contents API 不給內容，改走 blob API
+      const blob = await (await this.api(`git/blobs/${meta.sha}`)).json();
+      text = b64ToUtf8(blob.content);
+    }
+    return { data: normalize(JSON.parse(text)), sha: meta.sha };
+  }
+
+  async load() {
+    const { data, sha } = await this.fetchRemote();
+    this.data = this.changed.size || this.settingsChanged ? this.merge(data) : data;
+    this.sha = sha;
+    this.saveCache();
+  }
+
+  // 視窗回到前景時檢查對方有沒有更新
+  async refreshIfChanged() {
+    if (this.mode === 'local' || this.saving || this.changed.size || this.settingsChanged) return false;
+    const { data, sha } = await this.fetchRemote();
+    if (sha === this.sha || this.changed.size || this.settingsChanged) return false;
+    this.data = data; this.sha = sha; this.saveCache();
+    this.onRemoteChange();
+    return true;
+  }
+
+  merge(remote) {
+    const local = this.data;
+    const byId = new Map(remote.items.map(i => [i.id, i]));
+    for (const id of this.changed) {
+      const li = local.items.find(i => i.id === id);
+      if (li) byId.set(id, li);
+      else if (local.deleted[id]) byId.delete(id);
+    }
+    const deleted = { ...remote.deleted, ...local.deleted };
+    for (const id of Object.keys(deleted)) if (!this.changed.has(id) || local.deleted[id]) byId.delete(id);
+    // 保留遠端順序，新的接在後面
+    const order = [...remote.items.map(i => i.id), ...local.items.map(i => i.id)];
+    const seen = new Set();
+    const items = [];
+    for (const id of order) if (!seen.has(id) && byId.has(id)) { seen.add(id); items.push(byId.get(id)); }
+    return {
+      ...remote,
+      settings: this.settingsChanged ? local.settings : remote.settings,
+      items,
+      deleted,
+    };
+  }
+
+  // ---- 修改 ----
+  get items() { return this.data.items; }
+  get settings() { return this.data.settings; }
+
+  upsert(item) {
+    item.updatedAt = new Date().toISOString();
+    const i = this.data.items.findIndex(x => x.id === item.id);
+    if (i >= 0) this.data.items[i] = item; else this.data.items.push(item);
+    delete this.data.deleted[item.id];
+    this.changed.add(item.id);
+    this.scheduleSave(item.title);
+  }
+
+  remove(id) {
+    const it = this.data.items.find(x => x.id === id);
+    this.data.items = this.data.items.filter(x => x.id !== id);
+    this.data.deleted[id] = new Date().toISOString();
+    this.changed.add(id);
+    this.scheduleSave(it ? `刪除 ${it.title}` : '刪除');
+  }
+
+  setSettings(patch) {
+    this.data.settings = { ...this.data.settings, ...patch };
+    this.settingsChanged = true;
+    this.scheduleSave('設定');
+  }
+
+  scheduleSave(label) {
+    this.pendingLabels = this.pendingLabels || new Set();
+    if (label) this.pendingLabels.add(label);
+    this.saveCache();
+    this.onStatus('dirty');
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.save(), 1500);
+  }
+
+  async save() {
+    if (this.saving) { this.again = true; return; }
+    if (!this.changed.size && !this.settingsChanged) { this.onStatus('ok'); return; }
+    if (this.mode === 'local') {
+      this.changed.clear(); this.settingsChanged = false; this.saveCache();
+      this.onStatus('local');
+      return;
+    }
+    const labels = [...(this.pendingLabels || [])];
+    this.pendingLabels = new Set();
+    const msg = labels.length ? `更新：${labels.slice(0, 5).join('、')}${labels.length > 5 ? ` 等 ${labels.length} 筆` : ''}` : '更新';
+    const snapshotChanged = new Set(this.changed);
+    const snapshotSettings = this.settingsChanged;
+    this.saving = (async () => {
+      this.onStatus('saving');
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          const body = JSON.stringify(this.data, null, 1);
+          const res = await this.api(`contents/${DATA_PATH}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: msg, content: utf8ToB64(body), sha: this.sha }),
+          });
+          const j = await res.json();
+          this.sha = j.content.sha;
+          for (const id of snapshotChanged) this.changed.delete(id);
+          if (snapshotSettings) this.settingsChanged = false;
+          this.saveCache();
+          this.onStatus(this.changed.size || this.settingsChanged ? 'dirty' : 'ok');
+          return;
+        } catch (e) {
+          if (e.status === 409 || e.status === 422) {
+            // 對方剛好也存了：拉最新、合併、再存
+            const { data, sha } = await this.fetchRemote();
+            this.data = this.merge(data);
+            this.sha = sha;
+            this.onRemoteChange();
+            continue;
+          }
+          for (const l of labels) this.pendingLabels.add(l);
+          this.onStatus('error', e);
+          return;
+        }
+      }
+      this.onStatus('error', new Error('多次衝突，請重新整理'));
+    })();
+    await this.saving;
+    this.saving = null;
+    if (this.again) { this.again = false; this.save(); }
+  }
+
+  // ---- 封面圖檔 ----
+  async putFile(path, bytes, message) {
+    if (this.mode === 'local') throw new Error('本機測試模式不能上傳');
+    await this.api(`contents/${path}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message, content: b64encodeBytes(bytes) }),
+    });
+  }
+
+  async getFileBlob(path) {
+    if (this.mode === 'local') return (await fetch(this.localBase + path)).blob();
+    const res = await this.api(`contents/${path}`, { headers: { Accept: 'application/vnd.github.raw' } });
+    return res.blob();
+  }
+}
+
+function normalize(d) {
+  return {
+    version: d.version || 1,
+    settings: d.settings || {},
+    items: Array.isArray(d.items) ? d.items : [],
+    deleted: d.deleted || {},
+  };
+}
