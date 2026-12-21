@@ -466,7 +466,7 @@ function mobileRow(it, top) {
   return h('div', { class: 'mrow', style: { top: top + 'px', height: MROW_H + 'px' }, onclick: () => openDrawer(it.id) },
     coverEl(it, 'mini'),
     h('div', { class: 'mrow-main' },
-      h('div', { class: 'btitle' }, it.title || '（未命名）'),
+      h('div', { class: 'btitle' }, it.title || '（未命名）', musicMark(it)),
       h('div', { class: 'meta' }, optPill('status', it.status), optPill('category', it.category), it.season ? h('span', { class: 'meta-t' }, it.season) : null),
       h('div', { class: 'bscores' }, scores)));
 }
@@ -536,7 +536,7 @@ function tableRow(it, cols, tpl, top) {
   const cell = c => {
     switch (c.key) {
       case 'cover': return coverEl(it, 'thumb');
-      case 'title': return h('span', { class: 'title-cell' }, it.title || '（未命名）');
+      case 'title': return h('span', { class: 'title-cell' }, it.title || '（未命名）', musicMark(it));
       case 'status': if (READONLY) return optPill('status', it.status) || '';
         return h('select', {
         class: 'status-sel c-' + (it.status ? colorOf('status', it.status) : 'default'), value: it.status || '',
@@ -645,7 +645,7 @@ function boardCard(it, keys, group) {
   }, h('option', { value: '' }, '未分類'), opts(group).map(g => h('option', { value: g }, g)));
   const el = h('div', { class: 'bcard', draggable: READONLY ? null : 'true', onclick: () => openDrawer(it.id) },
     coverEl(it, 'mini'),
-    h('div', { class: 'bmeta' }, h('div', { class: 'btitle' }, it.title), cardBody(it, keys), READONLY ? null : move));
+    h('div', { class: 'bmeta' }, h('div', { class: 'btitle' }, it.title, musicMark(it)), cardBody(it, keys), READONLY ? null : move));
   el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', it.id); el.classList.add('dragging'); });
   el.addEventListener('dragend', () => el.classList.remove('dragging'));
   return el;
@@ -678,7 +678,7 @@ function renderGallery() {
   const cw = Math.max(GW[layout][0], Math.min(GW[layout][1], Number(viewOpt('gallery', 'cardW')) || 160));
   const grid = h('div', { class: 'gallery ' + layout, style: { '--cw': cw + 'px' } }, list.map(it => h('div', { class: 'gcard', onclick: () => openDrawer(it.id) },
     coverEl(it, 'poster'),
-    h('div', { class: 'gmeta' }, h('div', { class: 'gtitle' }, it.title), cardBody(it, keys)))));
+    h('div', { class: 'gmeta' }, h('div', { class: 'gtitle' }, it.title, musicMark(it)), cardBody(it, keys)))));
   return h('div', { class: 'gallery-view' }, h('div', { class: 'view-toolbar' }, sortBtn('gallery'), fieldsBtn('gallery'), h('span', { class: 'sep' }), galleryControls(() => {})), grid, list.length ? null : h('div', { class: 'empty' }, '沒有符合的作品'));
 }
 
@@ -743,7 +743,7 @@ function renderTimeline() {
         h('div', { class: 'month-items' }, its.map(it => h('div', { class: 'mem', onclick: () => openDrawer(it.id) },
           coverEl(it, 'poster'),
           h('div', { class: 'mem-meta' },
-            h('div', { class: 'gtitle' }, it.title),
+            h('div', { class: 'gtitle' }, it.title, musicMark(it)),
             h('div', { class: 'gsub' }, it.endDate.slice(5).replace('-', '/'), it.startDate && it.startDate !== it.endDate ? `（${it.startDate.slice(5).replace('-', '/')} 開始）` : ''),
             cardBody(it, keys))))))));
   });
@@ -790,6 +790,7 @@ function openDrawer(id) {
 }
 function closeDrawer() {
   ui.editingId = null;
+  destroyPlayer();
   $('#drawer').classList.remove('open');
   $('#drawer').setAttribute('aria-hidden', 'true');
   $('#backdrop').classList.remove('show');
@@ -828,13 +829,14 @@ function refreshDrawer() {
     field('評分（0–10）', num(p.key + 'Score', { min: 0, max: 10, step: 0.5 })),
     field('簡評', h('textarea', { rows: 2, class: 'autogrow', onchange: e => set(p.key + 'Note', e.target.value.trim()) }, it[p.key + 'Note'] || '')));
   const hrs = hours(it);
+  const themeBox = themeEditor(it, d);
   const coverBox = h('div', { class: 'cover-edit' }, coverEl(it, 'poster big'),
     h('div', { class: 'cover-actions' },
       h('button', { type: 'button', class: 'btn primary', onclick: () => openLookup(it.id) }, '🔍 自動查詢'),
       h('button', { type: 'button', class: 'btn ghost sm', onclick: () => pickCoverFile(it.id) }, '上傳封面'),
       h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { const u = prompt('貼上圖片網址（https://…）'); if (u && safeHttpUrl(u.trim())) { set('cover', u.trim()); refreshDrawer(); } } }, '貼圖片網址'),
       it.cover ? h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { set('cover', ''); refreshDrawer(); } }, '移除封面') : null));
-  d.replaceChildren(
+  mountDrawer(d, it,
     h('div', { class: 'drawer-head' },
       h('input', { class: 'title-input', value: it.title || '', onchange: e => { set('title', e.target.value.trim()); } }),
       h('button', { class: 'btn icon', onclick: closeDrawer, title: '關閉（Esc）' }, '✕')),
@@ -853,6 +855,7 @@ function refreshDrawer() {
         field('看完日期', date('endDate'))),
       field('標籤', tagBox),
       h('div', { class: 'grid2 scores-sec' }, orderedPeople().map(scoreBlock)),
+      h('div', { class: 'field themes-sec' }, h('span', { class: 'flabel' }, '🎵 主題曲'), themeBox),
       field('備註', h('textarea', { rows: 3, class: 'autogrow', onchange: e => set('notes', e.target.value.trim()) }, it.notes || '')),
       h('div', { class: 'drawer-foot' },
         h('span', { class: 'muted' }, it.tmdb ? `TMDB ${it.tmdb}` : it.anilist ? `AniList ${it.anilist}` : '', it.updatedAt ? ` · 更新 ${new Date(it.updatedAt).toLocaleString('zh-TW')}` : ''),
@@ -896,7 +899,7 @@ function viewDrawer(it, d) {
     ['季度', it.season], ['首播日', it.premiere], ['集數', isNum(it.episodes) ? it.episodes + ' 集' : ''],
     ['總時數', hrs == null ? '' : hrs + ' 小時'], ['觀看日期', it.startDate], ['看完日期', it.endDate],
   ].filter(([, v]) => v);
-  d.replaceChildren(
+  mountDrawer(d, it,
     h('div', { class: 'drawer-head' }, h('div', { class: 'title-input view-title' }, it.title || '（未命名）'),
       h('button', { class: 'btn icon', onclick: closeDrawer, title: '關閉（Esc）' }, '✕')),
     h('div', { class: 'drawer-body' },
@@ -909,7 +912,204 @@ function viewDrawer(it, d) {
         h('div', { class: 'person-head' }, avatar(p, 'md'), h('b', {}, p.name), h('span', { class: 'grow' }),
           isNum(it[p.key + 'Score']) ? scoreView(it[p.key + 'Score'], 40) : h('span', { class: 'muted' }, '還沒評分')),
         it[p.key + 'Note'] ? h('p', { class: 'view-note' }, it[p.key + 'Note']) : null))),
+      themesOf(it).length ? h('div', { class: 'field' }, h('span', { class: 'flabel' }, '🎵 主題曲'),
+        h('ul', { class: 'theme-list' }, themesOf(it).map(t => h('li', {}, h('b', {}, t.kind || '主題曲'), ' ', t.title || '', t.artist ? h('span', { class: 'muted' }, ' · ' + t.artist) : null)))) : null,
       it.notes ? h('div', { class: 'field' }, h('span', { class: 'flabel' }, '備註'), h('p', { class: 'view-note' }, it.notes)) : null));
+}
+
+// ---------------- 主題曲 ----------------
+// 每部作品 themes: [{ id, kind, title, artist, url, start }]；用 YouTube 嵌入播放，start = 起播秒數
+const THEME_KINDS = ['片頭曲', '片尾曲', '主題曲', '插曲'];
+function ytId(url) {
+  const v = String(url || '').trim();
+  if (!v) return null;
+  try {
+    const u = new URL(v);
+    const host = u.hostname.replace(/^(www|m|music)\./, '');
+    if (host === 'youtu.be') return /^[\w-]{11}$/.test(u.pathname.slice(1, 12)) ? u.pathname.slice(1, 12) : null;
+    if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+      const q = u.searchParams.get('v');
+      if (q && /^[\w-]{11}$/.test(q)) return q;
+      const m = u.pathname.match(/^\/(?:embed|shorts|live|v)\/([\w-]{11})/);
+      return m ? m[1] : null;
+    }
+    return null;
+  } catch { return /^[\w-]{11}$/.test(v) ? v : null; }
+}
+function ytStartFromUrl(url) {
+  try {
+    const u = new URL(url); const t = u.searchParams.get('t') || u.searchParams.get('start');
+    if (!t) return 0;
+    if (/^\d+$/.test(t)) return Number(t);
+    const m = t.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+    return m ? (+(m[1] || 0)) * 3600 + (+(m[2] || 0)) * 60 + (+(m[3] || 0)) : 0;
+  } catch { return 0; }
+}
+const fmtSec = sec => { const v = Math.max(0, Math.round(sec || 0)); return Math.floor(v / 60) + ':' + String(v % 60).padStart(2, '0'); };
+const parseSec = v => { const t = String(v || '').trim(); if (!t) return 0; const p = t.split(':').map(Number); return p.some(Number.isNaN) ? 0 : p.reduce((a, b) => a * 60 + b, 0); };
+const themesOf = it => (it.themes || []).filter(t => t && (t.url || t.title));
+const playable = it => (it.themes || []).filter(t => t && ytId(t.url));
+const defaultKind = it => /動畫/.test(it.category || '') ? '片頭曲' : '主題曲';
+const musicMark = it => playable(it).length ? h('span', { class: 'music-mark', title: '有主題曲' }, '🎵') : null;
+
+// 抽屜內容掛載：播放器列留在原處（iframe 一被移出畫面就會重載、音樂中斷），只換掉其他部分
+function mountDrawer(d, it, ...parts) {
+  for (const c of [...d.children]) if (c !== player.bar) c.remove();
+  for (const p of parts) d.insertBefore(p, player.bar && player.bar.parentNode === d ? player.bar : null);
+  syncPlayer(d, it);
+}
+
+let ytReady = null;
+function loadYT() {
+  if (ytReady) return ytReady;
+  ytReady = new Promise((resolve, reject) => {
+    if (window.YT && window.YT.Player) return resolve(window.YT);
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { if (prev) prev(); resolve(window.YT); };
+    const sc = h('script', { src: 'https://www.youtube.com/iframe_api' });
+    sc.onerror = () => { ytReady = null; reject(new Error('YouTube 載入失敗')); };
+    document.head.append(sc);
+  });
+  return ytReady;
+}
+
+const player = { itemId: null, themeId: null, videoId: null, yt: null, bar: null, holder: null, chips: null, controls: null, err: null };
+function destroyPlayer() {
+  try { if (player.yt && player.yt.destroy) player.yt.destroy(); } catch { /* ignore */ }
+  if (player.bar) player.bar.remove();
+  Object.assign(player, { itemId: null, themeId: null, videoId: null, yt: null, bar: null, holder: null, chips: null, controls: null, err: null });
+}
+function syncPlayer(d, it) {
+  const list = playable(it);
+  if (!list.length) { if (player.bar) destroyPlayer(); return; }
+  let cur = list.find(t => t.id === player.themeId);
+  if (player.itemId !== it.id || !cur || !player.bar) {
+    const opening = player.itemId !== it.id;
+    if (player.bar) destroyPlayer();
+    cur = list[0];
+    buildPlayer(d, it, cur, opening && LS.get('autoplay', true));
+  } else if (ytId(cur.url) !== player.videoId) {
+    playTheme(cur, false);
+  }
+  drawPlayerControls(it);
+}
+function buildPlayer(d, it, t, autoplay) {
+  const target = h('div');
+  player.itemId = it.id; player.themeId = t.id; player.videoId = ytId(t.url); player.err = null;
+  player.holder = h('div', { class: 'yt-holder' }, target);
+  player.chips = h('div', { class: 'yt-chips' });
+  player.controls = h('div', { class: 'yt-controls' });
+  player.bar = h('div', { class: 'player-bar' }, player.chips, h('div', { class: 'yt-row' }, player.holder, player.controls));
+  d.append(player.bar);
+  loadYT().then(YT => {
+    if (!player.holder || !player.holder.contains(target)) return;   // 已經換別部了
+    player.yt = new YT.Player(target, {
+      width: 192, height: 108, videoId: player.videoId, host: 'https://www.youtube-nocookie.com',
+      playerVars: { start: Math.floor(t.start || 0), autoplay: autoplay ? 1 : 0, playsinline: 1, rel: 0 },
+      events: { onError: e => { player.err = e.data; const cur = store.items.find(x => x.id === player.itemId); if (cur) drawPlayerControls(cur); } },
+    });
+  }).catch(e => { player.err = e.message; drawPlayerControls(it); });
+}
+function playTheme(t, play = true) {
+  player.themeId = t.id; player.videoId = ytId(t.url); player.err = null;
+  if (!player.yt || !player.yt.loadVideoById) return;
+  const opts = { videoId: player.videoId, startSeconds: Math.floor(t.start || 0) };
+  play ? player.yt.loadVideoById(opts) : player.yt.cueVideoById(opts);
+}
+function drawPlayerControls(it) {
+  if (!player.bar) return;
+  const list = playable(it);
+  const cur = list.find(t => t.id === player.themeId) || list[0];
+  if (!cur) return;
+  put(player.chips, list.length > 1 ? list.map(t => h('button', {
+    class: 'chip' + (t.id === cur.id ? ' on' : ''), title: [t.title, t.artist].filter(Boolean).join(' · '),
+    onclick: () => { playTheme(t); drawPlayerControls(store.items.find(x => x.id === it.id) || it); },
+  }, t.kind || '主題曲', t.title ? '：' + t.title.slice(0, 14) : '')) : null);
+  const errMsg = player.err === 101 || player.err === 150 ? '這支影片的上傳者不允許嵌入播放，請到 YouTube 聽。'
+    : player.err ? '播放器載入失敗，可以到 YouTube 聽。' : null;
+  put(player.controls,
+    h('div', { class: 'yt-title' }, h('b', {}, cur.title || cur.kind || '主題曲'), cur.artist ? h('span', { class: 'muted' }, ' · ' + cur.artist) : null),
+    errMsg ? h('div', { class: 'yt-err' }, errMsg) : null,
+    h('div', { class: 'row' },
+      h('button', { type: 'button', class: 'btn ghost sm', title: '回到起播點', onclick: () => { if (player.yt && player.yt.seekTo) { player.yt.seekTo(cur.start || 0, true); player.yt.playVideo(); } } }, `⏮ ${fmtSec(cur.start)}`),
+      READONLY ? null : h('button', { type: 'button', class: 'btn ghost sm', title: '把現在播到的位置存成起播點', onclick: () => markStart(it.id, cur.id) }, '📍 記下目前秒數'),
+      h('a', { class: 'btn ghost sm', href: `https://www.youtube.com/watch?v=${player.videoId}&t=${Math.floor(cur.start || 0)}s`, target: '_blank', rel: 'noopener' }, '到 YouTube ↗')));
+}
+function markStart(itemId, themeId) {
+  if (!player.yt || !player.yt.getCurrentTime) return toast('播放器還沒準備好');
+  const sec = Math.floor(player.yt.getCurrentTime() || 0);
+  const it = store.items.find(x => x.id === itemId); if (!it) return;
+  store.upsert({ ...it, themes: (it.themes || []).map(t => t.id === themeId ? { ...t, start: sec } : t) });
+  toast(`起播點設為 ${fmtSec(sec)}`);
+  refreshDrawer();
+}
+
+// 抽屜裡的主題曲清單編輯
+function themeEditor(it, d) {
+  const now = () => store.items.find(x => x.id === it.id) || it;
+  const list = it.themes || [];
+  const save = (arr, redraw) => {
+    const next = { ...now() };
+    if (arr.length) next.themes = arr; else delete next.themes;
+    store.upsert(next); renderMain();
+    if (redraw) refreshDrawer(); else syncPlayer(d, next);
+  };
+  const upd = (i, patch, redraw) => save((now().themes || []).map((t, j) => j === i ? { ...t, ...patch } : t), redraw);
+  return h('div', { class: 'themes-edit' },
+    list.map((t, i) => h('div', { class: 'theme-row' },
+      h('select', { class: 'tk', value: t.kind || '主題曲', onchange: e => upd(i, { kind: e.target.value }) }, THEME_KINDS.map(k => h('option', { value: k }, k))),
+      h('input', { type: 'text', class: 'tt', value: t.title || '', placeholder: '歌名', onchange: e => upd(i, { title: e.target.value.trim() }) }),
+      h('input', { type: 'text', class: 'ta', value: t.artist || '', placeholder: '歌手', onchange: e => upd(i, { artist: e.target.value.trim() }) }),
+      h('button', { type: 'button', class: 'btn icon tx', title: '刪除這首', onclick: () => save((now().themes || []).filter((_, j) => j !== i), true) }, '✕'),
+      h('input', {
+        type: 'url', class: 'tu' + (t.url && !ytId(t.url) ? ' bad' : ''), value: t.url || '', placeholder: 'YouTube 網址',
+        onchange: e => { const u = e.target.value.trim(); e.target.classList.toggle('bad', !!u && !ytId(u)); upd(i, { url: u, start: ytStartFromUrl(u) || t.start || 0 }, true); },
+      }),
+      h('label', { class: 'ts', title: '起播時間（分:秒）' }, '從', h('input', { type: 'text', inputmode: 'numeric', value: fmtSec(t.start), onchange: e => upd(i, { start: parseSec(e.target.value) }, true) }), '開始'))),
+    h('div', { class: 'row' },
+      h('button', { type: 'button', class: 'btn ghost sm', onclick: () => save([...(now().themes || []), { id: uid(), kind: defaultKind(now()), title: '', artist: '', url: '', start: 0 }], true) }, '＋ 新增主題曲'),
+      h('button', { type: 'button', class: 'btn ghost sm', onclick: () => openThemeSearch(it.id) }, '🔍 找主題曲')),
+    list.length ? h('p', { class: 'muted small' }, '播到好聽的地方按播放器旁的「📍 記下目前秒數」，之後打開就從那裡開始。') : null);
+}
+
+// 找主題曲：有 YouTube 金鑰就直接搜尋列出候選；沒有就開 YouTube 搜尋頁，複製網址貼回來
+function openThemeSearch(id) {
+  const it = store.items.find(x => x.id === id);
+  const key = LS.get('ytKey', '');
+  const kind = h('select', { value: defaultKind(it) }, THEME_KINDS.map(k => h('option', { value: k }, k)));
+  const suffix = { 片頭曲: 'OP', 片尾曲: 'ED', 主題曲: '主題曲', 插曲: '插曲' };
+  const q = h('input', { type: 'search', value: `${it.title} ${suffix[kind.value]}` });
+  kind.onchange = () => { q.value = `${it.title} ${suffix[kind.value]}`; };
+  const results = h('div', { class: 'yt-results' });
+  const add = (url, title, artist) => {
+    const cur = store.items.find(x => x.id === id);
+    store.upsert({ ...cur, themes: [...(cur.themes || []), { id: uid(), kind: kind.value, title: title || '', artist: artist || '', url, start: ytStartFromUrl(url) }] });
+    closeModal(); renderMain(); refreshDrawer(); toast('已加入主題曲');
+  };
+  const decode = s => { const t = document.createElement('textarea'); t.innerHTML = s; return t.value; };
+  const go = async () => {
+    if (!key) { window.open('https://www.youtube.com/results?search_query=' + encodeURIComponent(q.value.trim()), '_blank', 'noopener'); return; }
+    results.replaceChildren(h('div', { class: 'muted' }, '搜尋中…'));
+    try {
+      const u = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=8&q=' + encodeURIComponent(q.value.trim()) + '&key=' + encodeURIComponent(key);
+      const res = await fetch(u); const j = await res.json();
+      if (!res.ok) throw new Error((j.error && j.error.message) || res.status);
+      put(results, (j.items || []).length ? j.items.map(v => h('div', { class: 'yt-cand' },
+        h('img', { src: v.snippet.thumbnails?.medium?.url || '', alt: '', referrerpolicy: 'no-referrer', loading: 'lazy' }),
+        h('div', {}, h('b', {}, decode(v.snippet.title)), h('div', { class: 'muted' }, decode(v.snippet.channelTitle))),
+        h('div', { class: 'col' },
+          h('a', { class: 'btn ghost sm', href: 'https://www.youtube.com/watch?v=' + v.id.videoId, target: '_blank', rel: 'noopener' }, '試聽 ↗'),
+          h('button', { class: 'btn primary sm', onclick: () => add('https://www.youtube.com/watch?v=' + v.id.videoId, decode(v.snippet.title), decode(v.snippet.channelTitle)) }, '加入')))) : h('div', { class: 'muted' }, '找不到，換個關鍵字試試'));
+    } catch (e) { results.replaceChildren(h('div', { class: 'note-box err' }, '搜尋失敗：' + e.message)); }
+  };
+  const paste = h('input', { type: 'url', placeholder: '或直接貼上 YouTube 網址' });
+  openModal('找主題曲', h('div', { class: 'theme-search' },
+    h('div', { class: 'row' }, kind, q, h('button', { class: 'btn primary', onclick: go }, key ? '搜尋' : '到 YouTube 搜尋 ↗')),
+    key ? null : h('p', { class: 'muted' }, '還沒設定 YouTube 金鑰，會開 YouTube 搜尋頁；找到後複製網址貼到下面。在 ⚙ 設定填金鑰後可以直接在這裡列出結果。'),
+    results,
+    h('div', { class: 'row' }, paste, h('button', { class: 'btn ghost', onclick: () => { const u = paste.value.trim(); if (!ytId(u)) return toast('看起來不是 YouTube 網址'); add(u, '', ''); } }, '加入'))));
+  q.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  if (key) go();
 }
 
 // 圖片縮小後存進資料 repo；square = 裁成正方形（頭像）
@@ -1143,6 +1343,8 @@ function openSettings() {
   });
 
   const siteTitle = h('input', { type: 'text', value: s.siteTitle || 'Our Media List', maxlength: 40 });
+  const ytKey = h('input', { type: 'password', value: LS.get('ytKey', ''), placeholder: 'YouTube Data API v3 金鑰', autocomplete: 'off' });
+  const autoplay = h('input', { type: 'checkbox', checked: LS.get('autoplay', true) });
   const tmdb = h('input', { type: 'password', value: draft.tmdbKey, placeholder: 'TMDB API Key（v3）或 Read Access Token', autocomplete: 'off', onchange: e => { draft.tmdbKey = e.target.value.trim(); } });
 
   const save = () => {
@@ -1154,6 +1356,8 @@ function openSettings() {
     }
     const people = Object.fromEntries(PERSON_KEYS.map(k => [k, { name: draft.people[k].name, avatar: draft.people[k].avatar || '' }]));
     LS.set('tmdbKey', tmdb.value.trim());
+    LS.set('ytKey', ytKey.value.trim());
+    LS.set('autoplay', autoplay.checked);
     store.setSettings({ siteTitle: siteTitle.value.trim() || 'Our Media List', tmdbKey: undefined, options, optionColors, people, tiers: draft.tiers.map(({ label, desc, min, color }) => ({ label, desc, min, color })) });
     closeModal(); render(); if (ui.editingId) refreshDrawer(); toast('設定已儲存');
   };
@@ -1166,6 +1370,10 @@ function openSettings() {
     h('h4', {}, '自動查詢'),
     h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'TMDB 金鑰（只存在這台裝置；資料 repo 是公開的，金鑰不放那裡）'), tmdb),
     h('p', { class: 'muted' }, '到 themoviedb.org 註冊 → Settings → API 申請。沒填也能查動畫（AniList）。'),
+    h('h4', {}, '主題曲'),
+    h('label', { class: 'blind-opt' }, autoplay, ' 打開作品時自動播放主題曲（只存在這台裝置；手機瀏覽器可能會擋，要自己按播放）'),
+    h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'YouTube 金鑰（選填，只存在這台裝置）'), ytKey),
+    h('p', { class: 'muted' }, '填了之後「🔍 找主題曲」可以直接列出 YouTube 搜尋結果。申請：Google Cloud Console → 建立專案 → 啟用「YouTube Data API v3」→ 憑證 → 建立 API 金鑰（建議把金鑰限制在這個網站網址）。沒填也能用，會改開 YouTube 搜尋頁。'),
     h('div', { class: 'row end sticky-save' }, h('button', { class: 'btn ghost', onclick: closeModal }, '取消'), h('button', { class: 'btn primary', onclick: save }, '儲存設定')),
     h('h4', {}, '資料'),
     h('div', { class: 'row' },
