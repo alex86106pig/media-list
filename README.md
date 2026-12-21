@@ -1,6 +1,11 @@
 # Our Media List
 
-個人影視追劇清單。純前端網頁，資料存在另一個私人 GitHub repo（`media-list-data`）的 `media.json`。
+個人影視追劇清單。純前端網頁，資料存在另一個公開 GitHub repo（`media-list-data`）的 `media.json`。
+
+**網址：https://alex86106pig.github.io/media-list/**
+
+- 沒有 token：唯讀，可以把網址直接分享給別人看
+- 有 token：可以編輯（只有許、朱持有）
 
 ## 功能
 
@@ -9,15 +14,20 @@
 - 自動查詢來源：TMDB（劇、電影、動畫；需在設定填 API key）、AniList（動畫，免金鑰）
 - 狀態改成「已看完」自動填看完日期，「觀看中」自動填觀看日期
 - 每次修改約 1.5 秒後自動存成一次 commit；兩台裝置同時存檔會自動合併
+- 分數以圓環＋Tier 顯示；Tier 門檻、選項顏色、網站名稱、頭像都可在設定修改
+- 防偷看：自己還沒評分的作品先隱藏對方的評分與簡評
+- 手機版：篩選收合、卡片列表、評分在編輯面板上方
 
 ## 第一次使用
 
 1. GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token
 2. Repository access：**Only select repositories** → 只選 `media-list-data`
 3. Repository permissions → **Contents：Read and write**
-4. 打開網頁，貼上 token
+4. 用上面的網址打開網頁，按右上「🔑 編輯」貼上 token
+5. （選用）⚙ 設定 → 填 TMDB 金鑰
 
-Token 只存在該瀏覽器的 localStorage。
+Token 和 TMDB 金鑰只存在該瀏覽器的 localStorage（依網址分開），每台裝置、每個瀏覽器各填一次。
+不要把金鑰寫進資料 repo，那邊是公開的。
 
 ## 本機測試
 
@@ -25,11 +35,11 @@ Token 只存在該瀏覽器的 localStorage。
 python -m http.server 5173
 ```
 
-開 `http://localhost:5173/?local`，會讀 `data/media.json`（不納入版控）且不寫回 GitHub。
+開 `http://localhost:5173/?local`，會讀 `data/media.json`（不納入版控）且不寫回 GitHub。加 `&readonly` 可看訪客畫面。
 
 ## 檔案
 
 - `js/store.js`：GitHub Contents API 讀寫與衝突合併
 - `js/lookup.js`：TMDB / AniList 查詢與欄位對應
-- `js/covers.js`：私人 repo 封面讀取與 Cache Storage 快取
+- `js/covers.js`：封面讀取與 Cache Storage 快取
 - `js/app.js`：畫面
