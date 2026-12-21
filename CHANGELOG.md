@@ -7,6 +7,14 @@
 
 網頁的版本顯示在左上角標題旁，⚙ 設定最下面也有。
 
+## v1.4.0（2026-12-21）
+- 可以安裝到手機主畫面：Chrome 選單 →「安裝應用程式」（iPhone Safari：分享 →「加入主畫面」），打開是全螢幕、沒有網址列
+- 「🔍 找主題曲」預設用英文片名＋英文關鍵字搜尋（opening／ending／theme song；電影用 soundtrack），可一鍵改回中文
+  - 英文片名來源：AniList、TMDB（電影、劇要在 ⚙ 設定填 TMDB 金鑰）；依片名比對的會標「可能對錯作品」
+  - 關鍵字快選：opening、ending、theme song、insert song、OST（電影：soundtrack、main theme、OST、theme song）
+- 搜尋結果顯示觀看數與長度，可依「相關性／觀看數」排序；官方音源（- Topic、VEVO、Official 頻道）標「官方」
+- 1 分鐘以下的短片排到最後並變淡，超過 15 分鐘的標「合輯」
+
 ## v1.3.0（2026-12-21）
 - GitHub token 到期提醒：更新 token 時可填到期日，到期前 14 天網頁上方會出現提醒條
 - token 過期或失效時，右上角顯示「⚠ token 失效」並直接開出更新視窗

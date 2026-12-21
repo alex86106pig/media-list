@@ -18,6 +18,7 @@
 - 防偷看：自己還沒評分的作品先隱藏對方的評分與簡評
 - 主題曲：YouTube 嵌入播放，可設定起播秒數、打開作品自動播放
 - 手機版：篩選收合、卡片列表、評分在編輯面板上方
+- 可安裝到手機主畫面（Chrome 選單 →「安裝應用程式」；iPhone Safari：分享 →「加入主畫面」）
 
 ## 第一次使用
 
@@ -45,4 +46,5 @@ python -m http.server 5173
 - `js/covers.js`：封面讀取與 Cache Storage 快取
 - `js/app.js`：畫面
 - `VERSION`、`CHANGELOG.md`：目前版號與更新紀錄
+- `manifest.webmanifest`、`sw.js`、`icons/`：安裝到主畫面用（`sw.js` 不做快取）；圖示由 `tools/make-icons.py` 產生
 - `tools/bump-version.py`：發佈前執行（`patch`／`minor`／`major`），更新版號，讓瀏覽器馬上載入新版；commit 後打 tag `vX.Y.Z`

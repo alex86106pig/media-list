@@ -471,6 +471,12 @@ textarea.autogrow { resize: vertical; overflow: hidden; min-height: 54px; }
 .yt-cand img { width: 120px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; background: var(--panel2); }
 .yt-cand .col { display: flex; flex-direction: column; gap: 4px; }
 .theme-search .row > input[type=search], .theme-search .row > input[type=url] { flex: 1; min-width: 0; }
+.theme-search > p.muted.small { margin: 6px 0 4px; }
+.yt-presets { margin: 4px 0; }
+.yt-sort { margin-top: 8px; }
+.yt-cand.dim { opacity: .55; }
+.yt-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 11px; border: 1px solid var(--line); color: var(--muted); }
+.yt-tag.ok { border-color: color-mix(in srgb, var(--accent) 50%, transparent); color: var(--accent); }
 @media (max-width: 760px) {
   .yt-holder { width: 128px; height: 72px; }
   .yt-cand { grid-template-columns: 90px minmax(0, 1fr); }

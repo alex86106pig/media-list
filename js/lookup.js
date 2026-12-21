@@ -176,6 +176,34 @@ function mapTags(list, options) {
   return out.slice(0, 4);
 }
 
+// ---------- 英文片名（找主題曲用）----------
+// 回傳 { title, sure }；sure=false 表示是用片名比對來的，可能對錯作品
+// 順序：AniList id → TMDB id → TMDB 以中文片名搜尋（要金鑰）→ AniList 以片名搜尋（動畫，免金鑰，準確度較差）
+const aniTitle = async (query, variables) => {
+  const r = await fetch(ANILIST, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ query, variables }) });
+  const t = (await r.json()).data?.Media?.title;
+  return t ? (t.english || t.romaji || '') : '';
+};
+export async function englishTitle(it, tmdbKey) {
+  const name = String(it.title || '').replace(/\s*[-－]?\s*(S\d+|第.+季)$/i, '').trim();
+  try { if (it.anilist) { const t = await aniTitle('query($id:Int){Media(id:$id){title{english romaji}}}', { id: Number(it.anilist) }); if (t) return { title: t, sure: true }; } } catch { /* 下一個 */ }
+  if (tmdbKey) {
+    try {
+      if (/^(movie|tv)\/\d+$/.test(it.tmdb || '')) {
+        const d = await tmdbFetch(`/${it.tmdb}`, tmdbKey, { language: 'en-US' });
+        if (d.title || d.name) return { title: d.title || d.name, sure: true };
+      }
+      const j = await tmdbFetch('/search/multi', tmdbKey, { query: name, language: 'en-US', include_adult: 'false' });
+      const r = (j.results || []).find(x => x.media_type === 'tv' || x.media_type === 'movie');
+      if (r && (r.title || r.name)) return { title: r.title || r.name, sure: false };
+    } catch { /* 下一個 */ }
+  }
+  if (/動畫/.test(it.category || '')) {
+    try { const t = await aniTitle('query($q:String){Media(search:$q,type:ANIME){title{english romaji}}}', { q: name }); if (t) return { title: t, sure: false }; } catch { /* 查不到 */ }
+  }
+  return { title: '', sure: false };
+}
+
 // ---------- 對外 ----------
 export async function search(query, { tmdbKey, source }) {
   const jobs = [];

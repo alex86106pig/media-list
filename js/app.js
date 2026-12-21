@@ -169,6 +169,8 @@ const optPill = (list, v) => v ? h('span', { class: 'pill c-' + colorOf(list, v)
 
 // ---------------- 啟動 ----------------
 async function boot() {
+  // 讓手機可以「安裝到主畫面」；sw.js 不快取任何東西
+  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
   buildChrome();
   document.body.classList.toggle('readonly', READONLY);
   store = new Store({ token: READONLY ? '' : cfg.token, repo: LOCAL_MODE ? 'local-test' : cfg.repo, mode: LOCAL_MODE ? 'local' : READONLY ? 'public' : 'github' });
@@ -1108,14 +1110,41 @@ function themeEditor(it, d) {
     list.length ? h('p', { class: 'muted small' }, '播到好聽的地方按播放器旁的「📍 記下目前秒數」，之後打開就從那裡開始。') : null);
 }
 
-// 找主題曲：有 YouTube 金鑰就直接搜尋列出候選；沒有就開 YouTube 搜尋頁，複製網址貼回來
+// 找主題曲：預設用英文片名＋英文關鍵字搜尋。有 YouTube 金鑰就直接列出候選（含觀看數、長度、官方標記），沒有就開 YouTube 搜尋頁
+const enTitleCache = LS.get('enTitles', {});
+const fmtViews = n => n >= 1e8 ? (n / 1e8).toFixed(1).replace(/\.0$/, '') + ' 億次' : n >= 1e4 ? Math.round(n / 1e4) + ' 萬次' : n.toLocaleString() + ' 次';
+const fmtDur = s => { const m = Math.floor(s / 60), r = s % 60; return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`; };
+const isoDur = d => { const m = String(d || '').match(/P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/); return m ? ((+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0)) : 0; };
+const officialChannel = ch => / - Topic$/.test(ch) || /vevo$/i.test(ch) || /official|公式/i.test(ch);
+
 function openThemeSearch(id) {
   const it = store.items.find(x => x.id === id);
   const key = LS.get('ytKey', '');
+  const isMovie = MOVIE_CATS.includes(it.category);
+  const presets = isMovie ? ['soundtrack', 'main theme', 'OST', 'theme song'] : ['opening', 'ending', 'theme song', 'insert song', 'OST'];
+  const kindWord = k => ({ 片頭曲: 'opening', 片尾曲: 'ending', 主題曲: isMovie ? 'soundtrack' : 'theme song', 插曲: 'insert song' }[k]);
+  const zhTitle = String(it.title || '').replace(/\s*[-－]?\s*(S\d+|第.+季)$/i, '').trim() || it.title;
+  let en = enTitleCache[id] || null; // { title, sure }
+  let useEn = !!en;
+  let base = useEn ? en.title : zhTitle;
+  let suffix = '';
   const kind = h('select', { value: defaultKind(it) }, THEME_KINDS.map(k => h('option', { value: k }, k)));
-  const suffix = { 片頭曲: 'OP', 片尾曲: 'ED', 主題曲: '主題曲', 插曲: '插曲' };
-  const q = h('input', { type: 'search', value: `${it.title} ${suffix[kind.value]}` });
-  kind.onchange = () => { q.value = `${it.title} ${suffix[kind.value]}`; };
+  const q = h('input', { type: 'search', value: '' });
+  const setQ = sfx => { suffix = sfx; q.value = `${base} ${sfx}`; };
+  setQ(kindWord(kind.value));
+  kind.onchange = () => { setQ(kindWord(kind.value)); if (key) go(); };
+  const titleNote = h('p', { class: 'muted small' });
+  const drawTitle = msg => {
+    if (msg) return put(titleNote, msg);
+    if (!en) return put(titleNote, '查不到英文片名，先用中文片名', LS.get('tmdbKey', '') ? '' : '（電影、劇要在 ⚙ 設定填 TMDB 金鑰才查得到）');
+    put(titleNote, useEn ? `英文片名：${en.title}${en.sure ? '' : '（依片名比對，可能對錯作品）'}　` : `用中文片名：${zhTitle}　`,
+      h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { useEn = !useEn; const untouched = q.value === `${base} ${suffix}`; base = useEn ? en.title : zhTitle; if (untouched) setQ(suffix); drawTitle(); if (key) go(); } }, useEn ? '改用中文' : '改用英文'));
+  };
+  drawTitle(en ? '' : '查詢英文片名中…');
+  const chips = h('div', { class: 'row wrap yt-presets' }, presets.map(w => h('button', { type: 'button', class: 'chip', onclick: () => { setQ(w); go(); } }, w)));
+  let sortBy = LS.get('ytSort', 'relevance');
+  let list = [];
+  const sortBtns = h('div', { class: 'row yt-sort' });
   const results = h('div', { class: 'yt-results' });
   const add = (url, title, artist) => {
     const cur = store.items.find(x => x.id === id);
@@ -1123,29 +1152,73 @@ function openThemeSearch(id) {
     closeModal(); renderMain(); refreshDrawer(); toast('已加入主題曲');
   };
   const decode = s => { const t = document.createElement('textarea'); t.innerHTML = s; return t.value; };
+  const drawSort = () => put(sortBtns, h('span', { class: 'muted small' }, '排序'),
+    [['relevance', '相關性'], ['views', '觀看數']].map(([k, l]) => h('button', { type: 'button', class: 'btn sm ' + (sortBy === k ? 'primary' : 'ghost'), onclick: () => { sortBy = k; LS.set('ytSort', k); drawSort(); draw(); } }, l)));
+  const draw = () => {
+    if (!list.length) return put(results, h('div', { class: 'muted' }, '找不到，換個關鍵字試試'));
+    const sorted = [...list].sort((a, b) => sortBy === 'views' ? b.views - a.views : a.idx - b.idx);
+    // 太短（< 1 分鐘，多半是預告或短片）排到最後
+    const short = v => v.secs > 0 && v.secs < 60;
+    const ordered = [...sorted.filter(v => !short(v)), ...sorted.filter(short)];
+    put(results, ordered.map(v => h('div', { class: 'yt-cand' + (short(v) ? ' dim' : '') },
+      h('img', { src: v.thumb, alt: '', referrerpolicy: 'no-referrer', loading: 'lazy' }),
+      h('div', {}, h('b', {}, v.title),
+        h('div', { class: 'muted' }, v.channel, v.official ? h('span', { class: 'yt-tag ok' }, '官方') : null),
+        h('div', { class: 'muted small' }, [v.views != null ? fmtViews(v.views) : '', v.secs ? fmtDur(v.secs) : ''].filter(Boolean).join(' · '),
+          short(v) ? h('span', { class: 'yt-tag' }, '短片') : null, v.secs > 900 ? h('span', { class: 'yt-tag' }, '合輯') : null)),
+      h('div', { class: 'col' },
+        h('a', { class: 'btn ghost sm', href: 'https://www.youtube.com/watch?v=' + v.id, target: '_blank', rel: 'noopener' }, '試聽 ↗'),
+        h('button', { class: 'btn primary sm', onclick: () => add('https://www.youtube.com/watch?v=' + v.id, v.title, v.channel.replace(/ - Topic$/, '')) }, '加入')))));
+  };
   const go = async () => {
     if (!key) { window.open('https://www.youtube.com/results?search_query=' + encodeURIComponent(q.value.trim()), '_blank', 'noopener'); return; }
     results.replaceChildren(h('div', { class: 'muted' }, '搜尋中…'));
     try {
-      const u = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=8&q=' + encodeURIComponent(q.value.trim()) + '&key=' + encodeURIComponent(key);
-      const res = await fetch(u); const j = await res.json();
-      if (!res.ok) throw new Error((j.error && j.error.message) || res.status);
-      put(results, (j.items || []).length ? j.items.map(v => h('div', { class: 'yt-cand' },
-        h('img', { src: v.snippet.thumbnails?.medium?.url || '', alt: '', referrerpolicy: 'no-referrer', loading: 'lazy' }),
-        h('div', {}, h('b', {}, decode(v.snippet.title)), h('div', { class: 'muted' }, decode(v.snippet.channelTitle))),
-        h('div', { class: 'col' },
-          h('a', { class: 'btn ghost sm', href: 'https://www.youtube.com/watch?v=' + v.id.videoId, target: '_blank', rel: 'noopener' }, '試聽 ↗'),
-          h('button', { class: 'btn primary sm', onclick: () => add('https://www.youtube.com/watch?v=' + v.id.videoId, decode(v.snippet.title), decode(v.snippet.channelTitle)) }, '加入')))) : h('div', { class: 'muted' }, '找不到，換個關鍵字試試'));
+      const yt = async (path, params) => {
+        const res = await fetch(`https://www.googleapis.com/youtube/v3/${path}?` + new URLSearchParams({ ...params, key }));
+        const j = await res.json();
+        if (!res.ok) throw new Error((j.error && j.error.message) || res.status);
+        return j;
+      };
+      // 搜尋 100 單位／次；再查觀看數與長度只多 1 單位
+      const s = await yt('search', { part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: '15', q: q.value.trim() });
+      const items = s.items || [];
+      const stat = {};
+      if (items.length) {
+        try {
+          const v = await yt('videos', { part: 'statistics,contentDetails', id: items.map(x => x.id.videoId).join(',') });
+          for (const x of v.items || []) stat[x.id] = { views: Number(x.statistics?.viewCount ?? NaN), secs: isoDur(x.contentDetails?.duration) };
+        } catch { /* 拿不到觀看數就只顯示搜尋結果 */ }
+      }
+      list = items.map((x, idx) => {
+        const st = stat[x.id.videoId] || {};
+        const channel = decode(x.snippet.channelTitle);
+        return { idx, id: x.id.videoId, title: decode(x.snippet.title), channel, official: officialChannel(channel),
+          thumb: x.snippet.thumbnails?.medium?.url || '', views: Number.isFinite(st.views) ? st.views : null, secs: st.secs || 0 };
+      });
+      draw();
     } catch (e) { results.replaceChildren(h('div', { class: 'note-box err' }, '搜尋失敗：' + e.message)); }
   };
   const paste = h('input', { type: 'url', placeholder: '或直接貼上 YouTube 網址' });
+  drawSort();
   openModal('找主題曲', h('div', { class: 'theme-search' },
     h('div', { class: 'row' }, kind, q, h('button', { class: 'btn primary', onclick: go }, key ? '搜尋' : '到 YouTube 搜尋 ↗')),
-    key ? null : h('p', { class: 'muted' }, '還沒設定 YouTube 金鑰，會開 YouTube 搜尋頁；找到後複製網址貼到下面。在 ⚙ 設定填金鑰後可以直接在這裡列出結果。'),
+    titleNote, chips,
+    key ? sortBtns : h('p', { class: 'muted' }, '還沒設定 YouTube 金鑰，會開 YouTube 搜尋頁；找到後複製網址貼到下面。在 ⚙ 設定填金鑰後可以直接在這裡列出結果，還會顯示觀看數。'),
     results,
     h('div', { class: 'row' }, paste, h('button', { class: 'btn ghost', onclick: () => { const u = paste.value.trim(); if (!ytId(u)) return toast('看起來不是 YouTube 網址'); add(u, '', ''); } }, '加入'))));
   q.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
-  if (key) go();
+  if (en) { if (key) go(); return; }
+  lookup.englishTitle(it, LS.get('tmdbKey', '')).then(r => {
+    if (r.title && r.title !== it.title) {
+      en = r; enTitleCache[id] = r; LS.set('enTitles', enTitleCache);
+      // 使用者還沒改過關鍵字才換成英文
+      const untouched = q.value === `${base} ${suffix}`;
+      useEn = true; base = r.title; if (untouched) setQ(suffix);
+    }
+    drawTitle();
+    if (key) go();
+  });
 }
 
 // 圖片縮小後存進資料 repo；square = 裁成正方形（頭像）
