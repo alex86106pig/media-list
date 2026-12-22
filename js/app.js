@@ -104,6 +104,8 @@ const BUILTIN_VIEW = {
   board: { sort: [{ key: 'updatedAt', dir: -1 }], fields: DEFAULT_CARD_FIELDS.board },
   gallery: { sort: [{ key: 'updatedAt', dir: -1 }], fields: DEFAULT_CARD_FIELDS.gallery, cardW: 160, layout: 'v' },
   timeline: { fields: DEFAULT_CARD_FIELDS.timeline },
+  // 網頁外觀：theme 主題、accent 重點色（空白 = 用主題自己的）
+  site: { theme: 'auto', accent: '' },
   // 卡片背景：看板、封面牆、回憶錄共用。sat 鮮豔度%、bri 明度%、tr 透明度%、blur 模糊 px
   card: { bg: {
     mode: 'tint',
@@ -183,6 +185,61 @@ const lockTag = (p, text = '已評') => h('span', { class: 'locked', title: `你
 // 顏色
 const colorOf = (list, v) => (store.settings.optionColors && store.settings.optionColors[list] && store.settings.optionColors[list][v]) || autoColor(v);
 const optPill = (list, v) => v ? h('span', { class: 'pill c-' + colorOf(list, v) }, v) : null;
+
+// ---------------- 外觀：主題與重點色 ----------------
+const THEMES = [['auto', '跟隨系統'], ['light', '淺色'], ['dark', '深色'], ['black', '純黑'], ['navy', '午夜藍'], ['paper', '暖色紙張']];
+const ACCENTS = [['#3e63dd', '藍'], ['#12a594', '青'], ['#30a46c', '綠'], ['#ffc53d', '黃'], ['#f76b15', '橘'], ['#e5484d', '紅'], ['#d6409f', '粉紅'], ['#8e4ec6', '紫']];
+const sysDark = matchMedia('(prefers-color-scheme: dark)');
+const hexRgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+const luma = rgb => { const [r, g, b] = rgb.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const contrast = (a, b) => { const x = luma(a), y = luma(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+// 重點色也用在文字上：和底色太接近時，往白或黑調到看得清楚
+function readableAccent(hex, bgs, dark) {
+  const to = dark ? 255 : 0;
+  let c = hexRgb(hex);
+  for (let i = 0; i < 20 && bgs.some(b => contrast(c, b) < 4.5); i++) c = c.map(v => Math.round(v + (to - v) * 0.08));
+  return c;
+}
+function applyTheme() {
+  const root = document.documentElement;
+  const want = viewOpt('site', 'theme'), pick = THEMES.some(([k]) => k === want) ? want : 'auto';
+  const theme = pick === 'auto' ? (sysDark.matches ? 'dark' : 'light') : pick;
+  const dark = theme !== 'light' && theme !== 'paper';
+  root.dataset.theme = theme;
+  root.dataset.tone = dark ? 'dark' : 'light';
+  root.style.removeProperty('--accent'); root.style.removeProperty('--accent-text');
+  const css = getComputedStyle(root), panel = css.getPropertyValue('--panel').trim();
+  const accent = viewOpt('site', 'accent');
+  if (/^#[0-9a-f]{6}$/i.test(accent || '')) {
+    const c = readableAccent(accent, [hexRgb(panel), hexRgb(css.getPropertyValue('--panel2').trim())], dark);
+    root.style.setProperty('--accent', `rgb(${c.join(', ')})`);
+    root.style.setProperty('--accent-text', contrast(c, [11, 11, 16]) > contrast(c, [255, 255, 255]) ? '#0b0b10' : '#fff');
+  }
+  $('meta[name="theme-color"]')?.setAttribute('content', panel);   // 手機狀態列顏色
+  LS.set('themeNow', { theme: pick });   // 給 index.html 開頁時先套用
+}
+sysDark.addEventListener('change', () => { if (store) applyTheme(); });
+function themeSettings() {
+  const box = h('div', { class: 'appearance' });
+  const draw = () => {
+    applyTheme();
+    const cur = viewOpt('site', 'theme'), acc = viewOpt('site', 'accent') || '';
+    const set = (k, v) => { setViewLocal('site', k, v); draw(); };
+    const pv = t => h('i', { dataset: { theme: t } }, h('b', {}, 'Aa'), h('u'));
+    put(box,
+      h('div', { class: 'theme-grid' }, THEMES.map(([k, l]) => h('button', { type: 'button', class: 'theme-card' + (k === cur ? ' on' : ''), 'aria-pressed': String(k === cur), onclick: () => set('theme', k) },
+        h('span', { class: 'theme-pv' }, k === 'auto' ? [pv('light'), pv('dark')] : pv(k)), l))),
+      h('span', { class: 'flabel' }, '重點色（按鈕、選取中的項目、連結）'),
+      h('div', { class: 'accents' },
+        h('button', { type: 'button', class: 'btn sm ' + (acc ? 'ghost' : 'primary'), onclick: () => set('accent', '') }, '主題預設'),
+        ACCENTS.map(([c, l]) => h('button', { type: 'button', class: 'accent-dot' + (acc === c ? ' on' : ''), style: { '--dot': c }, title: l, 'aria-label': l, onclick: () => set('accent', c) })),
+        h('label', { class: 'row muted small' }, '自選', h('input', { type: 'color', value: acc || '#3e63dd', oninput: e => { setViewLocal('site', 'accent', e.target.value); applyTheme(); }, onchange: draw }))),
+      h('p', { class: 'muted' }, '點了馬上套用，不用按「儲存設定」。重點色和底色太接近時會自動調深或調淺。'),
+      h('div', {}, sharedFooter('site', ['theme', 'accent'], draw, '主題與重點色')));
+  };
+  draw();
+  return box;
+}
 
 // ---------------- 啟動 ----------------
 // ---------------- 返回鍵 ----------------
@@ -498,6 +555,7 @@ function updateCount() { const c = $('#fCount'); if (c) c.textContent = `${filte
 function render() {
   if (!store) return;
   setTiers(store.settings.tiers);
+  applyTheme();
   const title = store.settings.siteTitle || 'Our Media List';
   $('#brandText').textContent = title; document.title = title;
   const m = me();
@@ -1833,6 +1891,7 @@ function openSettings() {
   };
 
   openModal('設定', h('div', { class: 'settings' },
+    h('h4', {}, '外觀'), themeSettings(),
     h('h4', {}, '網站名稱'), siteTitle,
     h('h4', {}, '我們'), peopleBox,
     h('h4', {}, 'Tier 分級'), h('p', { class: 'muted' }, '評分 ≥ 最低分就歸到那一級，由高到低判斷。'), tierBox,

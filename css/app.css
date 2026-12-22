@@ -4,12 +4,28 @@
   --radius: 10px; --shadow: 0 6px 24px rgba(0,0,0,.12);
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111114; --panel: #1a1a1f; --panel2: #24242b; --text: #ececf1; --muted: #9a9aa6;
-    --line: #2e2e36; --accent: #6e8bff; --accent-text: #0b0b10; --shadow: 0 6px 24px rgba(0,0,0,.5);
-    color-scheme: dark;
-  }
+/* 主題：data-theme 決定顏色、data-tone 是深或淺（標籤顏色用）；由 js/app.js 的 applyTheme 設定。
+   選擇器不限 :root，設定裡的預覽小卡也用同一組 */
+[data-theme] { background-color: var(--bg); color: var(--text); }
+[data-theme=light] {
+  --bg: #f7f7f8; --panel: #ffffff; --panel2: #f0f0f3; --text: #1c1c21; --muted: #6f6f7a;
+  --line: #e3e3e8; --accent: #3e63dd; --accent-text: #fff; color-scheme: light;
+}
+[data-theme=dark] {
+  --bg: #111114; --panel: #1a1a1f; --panel2: #24242b; --text: #ececf1; --muted: #9a9aa6;
+  --line: #2e2e36; --accent: #6e8bff; --accent-text: #0b0b10; --shadow: 0 6px 24px rgba(0,0,0,.5); color-scheme: dark;
+}
+[data-theme=black] {
+  --bg: #000000; --panel: #0c0c0f; --panel2: #18181d; --text: #f0f0f4; --muted: #9c9ca8;
+  --line: #2a2a31; --accent: #6e8bff; --accent-text: #0b0b10; --shadow: 0 6px 24px rgba(0,0,0,.8); color-scheme: dark;
+}
+[data-theme=navy] {
+  --bg: #0b1220; --panel: #121c30; --panel2: #1c2942; --text: #e6edf8; --muted: #97a7c3;
+  --line: #2b3b5a; --accent: #5cb0ff; --accent-text: #06101f; --shadow: 0 6px 24px rgba(0,4,16,.6); color-scheme: dark;
+}
+[data-theme=paper] {
+  --bg: #f3ead9; --panel: #fbf5e9; --panel2: #ebe0cb; --text: #3b2f24; --muted: #6c5b49;
+  --line: #d9cbb0; --accent: #a04e24; --accent-text: #fff; --danger: #c2362f; --shadow: 0 6px 24px rgba(80,55,25,.18); color-scheme: light;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -59,6 +75,7 @@ small { font-size: 12px; }
 }
 .chip[class*=" c-"] { border-color: color-mix(in srgb, var(--c) 45%, transparent); color: var(--c); }
 .chip.on { background: var(--c, var(--accent)); border-color: var(--c, var(--accent)); color: #fff; }
+.chip.on:not([class*=" c-"]) { color: var(--accent-text); }
 .fsel.on { border-color: var(--accent); }
 .fdd { position: relative; }
 .fdd-btn { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 9px; color: var(--text); font: inherit; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; min-height: 30px; }
@@ -262,11 +279,26 @@ main { flex: 1; overflow: auto; position: relative; }
 .c-default { --c: #8b8b94; } .c-gray { --c: #787774; } .c-brown { --c: #9f6b53; } .c-orange { --c: #d9730d; }
 .c-yellow { --c: #c29243; } .c-green { --c: #448361; } .c-blue { --c: #337ea9; } .c-purple { --c: #9065b0; }
 .c-pink { --c: #c14c8a; } .c-red { --c: #d44c47; }
-@media (prefers-color-scheme: dark) {
-  .c-default { --c: #a0a0aa; } .c-gray { --c: #9b9b9b; } .c-brown { --c: #ba856f; } .c-orange { --c: #e58f45; }
-  .c-yellow { --c: #dfab43; } .c-green { --c: #5fae85; } .c-blue { --c: #5aa1d6; } .c-purple { --c: #b08ad6; }
-  .c-pink { --c: #df7fb2; } .c-red { --c: #ef6f69; }
-}
+:root[data-tone=dark] .c-default { --c: #a0a0aa; }
+:root[data-tone=dark] .c-gray { --c: #9b9b9b; }
+:root[data-tone=dark] .c-brown { --c: #ba856f; }
+:root[data-tone=dark] .c-orange { --c: #e58f45; }
+:root[data-tone=dark] .c-yellow { --c: #dfab43; }
+:root[data-tone=dark] .c-green { --c: #5fae85; }
+:root[data-tone=dark] .c-blue { --c: #5aa1d6; }
+:root[data-tone=dark] .c-purple { --c: #b08ad6; }
+:root[data-tone=dark] .c-pink { --c: #df7fb2; }
+:root[data-tone=dark] .c-red { --c: #ef6f69; }
+:root[data-tone=light] .c-default { --c: #6d6a66; }
+:root[data-tone=light] .c-gray { --c: #66635d; }
+:root[data-tone=light] .c-brown { --c: #85523b; }
+:root[data-tone=light] .c-orange { --c: #a84f00; }
+:root[data-tone=light] .c-yellow { --c: #8a6100; }
+:root[data-tone=light] .c-green { --c: #2f6b4a; }
+:root[data-tone=light] .c-blue { --c: #1f668f; }
+:root[data-tone=light] .c-purple { --c: #77499c; }
+:root[data-tone=light] .c-pink { --c: #a83673; }
+:root[data-tone=light] .c-red { --c: #b5372f; }
 .tags { display: inline-flex; gap: 3px; flex-wrap: wrap; }
 .td .tags { flex-wrap: nowrap; }
 select.colored, .color-sel { color: var(--c); font-weight: 600; background: color-mix(in srgb, var(--c) 12%, var(--panel)); }
@@ -545,3 +577,19 @@ main, .table-wrap, .drawer-body, .modal-body { overscroll-behavior-y: contain; }
 .ptr.ready { color: var(--accent); border-color: var(--accent); }
 .ptr.busy > span { animation: ptr-spin .8s linear infinite; }
 @keyframes ptr-spin { to { rotate: 360deg; } }
+
+/* ---------- 外觀（設定） ---------- */
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.theme-card { border: 1px solid var(--line); background: transparent; color: inherit; border-radius: 10px; padding: 5px 5px 6px; cursor: pointer; font: inherit; font-size: 13px; display: flex; flex-direction: column; gap: 5px; }
+.theme-card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); font-weight: 700; }
+.theme-pv { display: flex; height: 56px; border-radius: 7px; overflow: hidden; border: 1px solid var(--line); }
+.theme-pv > i { flex: 1; min-width: 0; display: grid; grid-template-rows: 1fr 5px; gap: 5px; padding: 8px; font-style: normal; }
+.theme-pv > i > b { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; font-size: 11px; line-height: 1; display: grid; place-items: center; color: var(--text); }
+.theme-pv > i > u { background: var(--accent); border-radius: 3px; width: 60%; }
+.accents { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.accent-dot { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--panel); box-shadow: 0 0 0 1px var(--line); background: var(--dot); cursor: pointer; padding: 0; }
+.accent-dot.on { box-shadow: 0 0 0 2px var(--text); }
+.accents input[type=color] { width: 38px; height: 30px; padding: 2px; }
+.appearance { display: flex; flex-direction: column; gap: 10px; }
+.appearance p { margin: 0; }
+.appearance .row.end { margin-top: 8px; }

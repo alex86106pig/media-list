@@ -5,14 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Our Media List</title>
 <meta name="theme-color" content="#16161a">
-<meta name="version" content="1.12.0">
+<meta name="version" content="1.13.0">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Media List">
-<link rel="stylesheet" href="css/app.css?v=1.12.0">
+<script>
+// 先套用上次的主題，避免載入時閃一下（完整邏輯在 js/app.js 的 applyTheme）
+(function () {
+  var r = document.documentElement, n = {};
+  try { n = JSON.parse(localStorage.getItem('ml.themeNow')) || {}; } catch (e) { /* 用預設 */ }
+  var dark = matchMedia('(prefers-color-scheme: dark)').matches, t = n.theme && n.theme !== 'auto' ? n.theme : dark ? 'dark' : 'light';
+  r.dataset.theme = t;
+  r.dataset.tone = t === 'light' || t === 'paper' ? 'light' : 'dark';
+})();
+</script>
+<link rel="stylesheet" href="css/app.css?v=1.13.0">
 </head>
 <body>
 <header class="topbar">
@@ -33,12 +43,12 @@
 <div class="toast" id="toast"></div>
 <script type="importmap">
 { "imports": {
-  "./js/util.js": "./js/util.js?v=1.12.0",
-  "./js/store.js": "./js/store.js?v=1.12.0",
-  "./js/covers.js": "./js/covers.js?v=1.12.0",
-  "./js/lookup.js": "./js/lookup.js?v=1.12.0"
+  "./js/util.js": "./js/util.js?v=1.13.0",
+  "./js/store.js": "./js/store.js?v=1.13.0",
+  "./js/covers.js": "./js/covers.js?v=1.13.0",
+  "./js/lookup.js": "./js/lookup.js?v=1.13.0"
 } }
 </script>
-<script type="module" src="js/app.js?v=1.12.0"></script>
+<script type="module" src="js/app.js?v=1.13.0"></script>
 </body>
 </html>
