@@ -41,7 +41,7 @@ function loadRepoCover(path) {
   return p;
 }
 
-// 從封面取主色，淡淡鋪到所在的卡片（封面牆、回憶錄）
+// 從封面取主色、記下圖片網址，給所在卡片當背景（看板、封面牆、回憶錄；模式在 app.js 的 applyCardBg）
 const tints = new Map();
 function coverTint(img) {
   const c = document.createElement('canvas'); c.width = c.height = 24;
@@ -60,8 +60,9 @@ function coverTint(img) {
   return w ? `${Math.round(r / w)}, ${Math.round(g / w)}, ${Math.round(b / w)}` : null;
 }
 function applyTint(el, img, key) {
-  const card = el.closest('.gcard, .mem');
-  if (!card) return;
+  const card = el.closest('.cbg');
+  if (!card || el.classList.contains('avatar')) return;   // 卡片裡的頭像不算
+  card.style.setProperty('--cover-url', `url("${img.src}")`); card.classList.add('has-cover');
   let t = tints.get(key);
   if (t === undefined) { try { t = coverTint(img); } catch { t = null; } tints.set(key, t); }
   if (t) { card.style.setProperty('--tint', t); card.classList.add('tinted'); }

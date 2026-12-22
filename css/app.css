@@ -123,7 +123,7 @@ main { flex: 1; overflow: auto; position: relative; }
 .bhead { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 2px 4px; }
 .bcount { color: var(--muted); font-size: 12px; font-weight: 700; padding-left: 4px; }
 .bcards { display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: 4px; min-width: 0; }
-.brow.open .bcards { flex-wrap: wrap; overflow-x: visible; }
+.brow.open .bcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); overflow-x: visible; }
 .bdrop { display: none; position: absolute; left: 14px; right: 14px; bottom: 14px; z-index: 5; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
 .board-view.is-dragging .bdrop { display: flex; }
 .bdrop-to { padding: 10px 14px; border: 1px dashed var(--c); border-radius: 8px; }
@@ -384,17 +384,28 @@ textarea.autogrow { resize: vertical; overflow: hidden; min-height: 54px; }
 .quote-more:hover { text-decoration: underline; }
 .quote.clamped .quote-more, .quote.open .quote-more { display: inline-block; }
 
-/* ---------- 封面主色延伸到卡片 ---------- */
-.gcard, .mem { --card-bg: var(--panel); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; transition: background .4s, border-color .4s, transform .15s; }
+/* ---------- 卡片背景（模式在 :root[data-cardbg]，數值由 applyCardBg 設定） ---------- */
+.gcard, .mem { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; transition: border-color .3s, transform .15s; }
 .gcard { padding: 8px; }
 .gcard:hover, .mem:hover { transform: translateY(-2px); }
-.gcard.tinted, .mem.tinted {
-  --card-bg: color-mix(in srgb, rgb(var(--tint)) 22%, var(--panel));
-  background: linear-gradient(160deg, rgba(var(--tint), .55), rgba(var(--tint), .22) 50%, rgba(var(--tint), .10)), var(--panel);
-  border-color: rgba(var(--tint), .38);
-}
-.gcard.tinted:hover .cover, .gcard:hover .cover { outline: none; }
-.gcard.tinted:hover, .mem.tinted:hover { border-color: rgba(var(--tint), .75); box-shadow: 0 6px 18px rgba(var(--tint), .22); }
+.gcard:hover .cover { outline: none; }
+.cbg { position: relative; isolation: isolate; overflow: clip; }
+.cbg::before { content: ''; position: absolute; inset: 0; z-index: -1; opacity: 0; pointer-events: none; }
+:root[data-cardbg=tint] .cbg.tinted { --glow: rgb(var(--tint)); }
+:root[data-cardbg=tint] .cbg.tinted::before { background: linear-gradient(160deg, rgb(var(--tint)), rgba(var(--tint), .4) 50%, rgba(var(--tint), .18)); opacity: var(--cb-op); filter: var(--cb-filter); }
+:root[data-cardbg=tier] .cbg.tiered { --glow: var(--tier); }
+:root[data-cardbg=tier] .cbg.tiered::before { background: linear-gradient(160deg, var(--tier), color-mix(in srgb, var(--tier) 60%, transparent)); opacity: var(--cb-op); filter: var(--cb-filter); }
+/* 封面圖：卡片固定用深色底、淺色字，淺色主題也看得清楚 */
+:root[data-cardbg=cover] .cbg.has-cover { --panel: #16161a; --panel2: #24242b; --text: #f3f3f7; --muted: #c4c4ce; --line: #3a3a44; --accent: #9db0ff; --glow: #8b8b99; background: var(--panel); color: var(--text); text-shadow: 0 1px 2px rgba(0,0,0,.85); }
+:root[data-cardbg=cover] .cbg.has-cover::before { inset: -20px; background: var(--cover-url) center / cover no-repeat; opacity: var(--cb-op); filter: var(--cb-filter); }
+:root[data-cardbg=cover] .cbg.has-cover .pill { background: color-mix(in srgb, var(--c) 30%, rgba(0,0,0,.62)); color: color-mix(in srgb, var(--c) 55%, #fff); }
+.cbg[class*="has-"], .cbg.tinted, .cbg.tiered { border-color: color-mix(in srgb, var(--glow, var(--line)) 38%, var(--line)); }
+.cbg:hover { border-color: color-mix(in srgb, var(--glow, var(--muted)) 75%, transparent); box-shadow: 0 6px 18px color-mix(in srgb, var(--glow, transparent) 22%, transparent); }
+.cb-sliders { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.cb-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) 48px; gap: 10px; align-items: center; width: 100%; }
+.cb-row .gw-range { width: 100%; }
+.cb-samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; margin: 14px 0; }
+.cb-samples .bcard { cursor: default; }
 
 /* ---------- 高分特效（前三個 Tier） ---------- */
 .score-view { position: relative; }

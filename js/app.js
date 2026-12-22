@@ -95,6 +95,13 @@ const BUILTIN_VIEW = {
   board: { sort: [{ key: 'updatedAt', dir: -1 }], fields: DEFAULT_CARD_FIELDS.board },
   gallery: { sort: [{ key: 'updatedAt', dir: -1 }], fields: DEFAULT_CARD_FIELDS.gallery, cardW: 160, layout: 'v' },
   timeline: { fields: DEFAULT_CARD_FIELDS.timeline },
+  // 卡片背景：看板、封面牆、回憶錄共用。sat 鮮豔度%、bri 明度%、tr 透明度%、blur 模糊 px
+  card: { bg: {
+    mode: 'tint',
+    tint: { sat: 100, bri: 100, tr: 45 },
+    cover: { sat: 110, bri: 42, tr: 25, blur: 2 },
+    tier: { sat: 100, bri: 85, tr: 55 },
+  } },
 };
 const normSort = v => (Array.isArray(v) ? v : v && v.key ? [v] : []).filter(x => x && x.key).map(x => ({ key: x.key, dir: x.dir < 0 ? -1 : 1 }));
 (function migrateViewPrefs() {   // 舊版存在本機的排序／欄位 → 新格式（只做一次）
@@ -512,18 +519,34 @@ function renderNotice() {
     h('button', { class: 'btn sm primary', onclick: () => openSetup() }, '更新 token'),
     h('button', { class: 'btn sm ghost', onclick: () => { if (kind === 'info') LS.set('expiryHintDone', true); else LS.set('noticeSnooze', todayISO()); renderNotice(); } }, kind === 'info' ? '知道了' : '今天先不提醒'));
 }
+function boardSeen(board) {
+  const b = board.getBoundingClientRect(), out = [];
+  for (const c of board.querySelectorAll('.bcard')) {
+    const r = c.getBoundingClientRect();
+    if (r.top >= b.top && r.top < b.bottom) out.push({ id: c.dataset.id, group: c.closest('.brow').dataset.group, y: r.top - b.top });
+  }
+  return out;
+}
 function renderMain() {
   const main = $('#main');
   main.className = 'view-' + ui.view;
+  applyCardBg();
   const fn = { table: renderTable, board: renderBoard, gallery: renderGallery, tier: renderTier, timeline: renderTimeline }[ui.view] || renderTable;
   // 看板重畫後（改狀態、在抽屜編輯）停在原本的捲動位置
   const old = main.querySelector('.board');
-  const pos = old && ui.view === 'board' ? { by: old.dataset.by, top: old.scrollTop, left: new Map([...old.children].map(r => [r.dataset.group, r.querySelector('.bcards').scrollLeft])) } : null;
+  const pos = old && ui.view === 'board' ? { by: old.dataset.by, top: old.scrollTop, left: new Map([...old.children].map(r => [r.dataset.group, r.querySelector('.bcards').scrollLeft])), seen: boardSeen(old) } : null;
   main.replaceChildren(fn());
   const now = pos && main.querySelector('.board');
   if (now && now.dataset.by === pos.by) {
     for (const r of now.children) r.querySelector('.bcards').scrollLeft = pos.left.get(r.dataset.group) || 0;
     now.scrollTop = pos.top;
+    // 畫面外的卡片高度是估的，用原本看得到的卡片對齊回去
+    const fix = () => {
+      const all = new Map([...now.querySelectorAll('.bcard')].map(c => [c.dataset.id, c]));
+      const a = pos.seen.find(x => all.get(x.id)?.closest('.brow').dataset.group === x.group);
+      if (a) now.scrollTop += all.get(a.id).getBoundingClientRect().top - now.getBoundingClientRect().top - a.y;
+    };
+    if (pos.top > 0) { fix(); requestAnimationFrame(fix); }
   }
 }
 function renderEmpty(msg) { $('#main').replaceChildren(h('div', { class: 'empty' }, msg)); }
@@ -739,8 +762,70 @@ function openFieldPicker(view) {
   openModal(`${VIEW_NAMES[view]}：顯示設定`, body);
 }
 
+// ----- 卡片背景（看板、封面牆、回憶錄共用） -----
+const CARD_BG_MODES = [['tint', '封面主色'], ['cover', '封面圖'], ['tier', 'Tier 顏色'], ['none', '純色']];
+const CARD_BG_SLIDERS = [['sat', '鮮豔度', 0, 200, '%'], ['bri', '明度', 10, 160, '%'], ['tr', '透明度', 0, 100, '%'], ['blur', '模糊', 0, 20, 'px']];
+function cardBg() {
+  const v = viewOpt('card', 'bg') || {}, base = BUILTIN_VIEW.card.bg;
+  const out = { mode: CARD_BG_MODES.some(([m]) => m === v.mode) ? v.mode : base.mode };
+  for (const m of ['tint', 'cover', 'tier']) out[m] = { ...base[m], ...(v[m] || {}) };
+  return out;
+}
+function applyCardBg() {
+  const bg = cardBg(), o = bg[bg.mode] || { sat: 100, bri: 100, tr: 100 };
+  const root = document.documentElement;
+  root.dataset.cardbg = bg.mode;
+  root.style.setProperty('--cb-op', String(1 - o.tr / 100));
+  root.style.setProperty('--cb-filter', `saturate(${o.sat}%) brightness(${o.bri}%)` + (o.blur ? ` blur(${o.blur}px)` : ''));
+}
+// 作品的 Tier：看得到的評分取平均（防偷看時不算對方的，免得從顏色猜到）
+function cardTier(it) {
+  const v = PERSON_KEYS.filter(k => isNum(it[k + 'Score']) && !isHidden(it, k)).map(k => it[k + 'Score']);
+  return v.length ? tierOf(v.reduce((a, b) => a + b, 0) / v.length) : null;
+}
+function cardProps(it, cls, extra) {
+  const t = cardTier(it);
+  return { class: `${cls} cbg` + (t ? ' tiered' : ''), style: t ? { '--tier': t.color } : null, onclick: () => openDrawer(it.id), ...extra };
+}
+const cardBgBtn = () => h('button', { class: 'btn ghost sm', onclick: openCardBg }, '🎨 卡片背景', isCustom('card', 'bg') ? ' •' : '');
+function openCardBg() {
+  const body = h('div', {});
+  // 範例挑有封面又有評分的，不同 Tier 各一部
+  const seen = new Set(), samples = [];
+  for (const it of filtered().concat(store.items)) {
+    const t = it.cover && cardTier(it);
+    if (t && !seen.has(t.label)) { seen.add(t.label); samples.push(it); }
+    if (samples.length === 3) break;
+  }
+  const change = patch => { setViewLocal('card', 'bg', { ...cardBg(), ...patch }); applyCardBg(); };
+  const draw = () => {
+    const bg = cardBg(), m = bg.mode;
+    const slider = ([k, name, min, max, unit]) => {
+      if (bg[m][k] === undefined) return null;
+      const out = h('span', { class: 'gw-out' }, bg[m][k] + unit);
+      return h('label', { class: 'cb-row' }, h('span', {}, name), h('input', {
+        type: 'range', min, max, step: 1, value: bg[m][k], class: 'gw-range',
+        oninput: e => { out.textContent = e.target.value + unit; change({ [m]: { ...cardBg()[m], [k]: Number(e.target.value) } }); },
+        onchange: draw,
+      }), out);
+    };
+    const HINT = { tint: '從封面取主色做成漸層。', cover: '直接用封面當背景，預設調暗讓字看得清楚。', tier: '用評分的 Tier 顏色；兩人都有評分時取平均，還沒評分的作品維持純色。', none: '不加背景。' };
+    put(body,
+      h('div', { class: 'row' }, CARD_BG_MODES.map(([k, l]) => h('button', { type: 'button', class: 'btn sm ' + (m === k ? 'primary' : 'ghost'), onclick: () => { change({ mode: k }); draw(); } }, l))),
+      h('p', { class: 'muted' }, HINT[m]),
+      m === 'none' ? null : h('div', { class: 'cb-sliders' }, CARD_BG_SLIDERS.map(slider),
+        h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { change({ [m]: { ...BUILTIN_VIEW.card.bg[m] } }); draw(); } }, '這個模式恢復建議值')),
+      sampleBox,
+      h('div', {}, sharedFooter('card', 'bg', draw, '卡片背景的模式與各模式的數值，看板、封面牆、回憶錄都會套用')));
+  };
+  const sampleBox = h('div', { class: 'cb-samples' }, samples.map(it => h('div', cardProps(it, 'bcard', { onclick: null }),
+    coverEl(it, 'mini'), h('div', { class: 'bmeta' }, h('div', { class: 'btitle' }, it.title), cardBody(it, cardFields('board'))))));
+  draw();
+  openModal('卡片背景', body);
+}
+
 // ----- 看板（拖曳換狀態） -----
-const boardOpen = new Set();   // 展開成多行的分組
+const boardClosed = new Set(LS.get('boardClosed', []));   // 收合成一列的分組；預設全部展開
 function renderBoard() {
   const group = ui.boardGroup;
   const groups = opts(group);
@@ -766,15 +851,19 @@ function renderBoard() {
     const items = list.filter(it => (it[group] || '') === g);
     if (!items.length) { if (g) empties.push(g); return null; }
     const key = group + ':' + g;
-    const row = h('div', { class: 'brow' + (g ? ' c-' + colorOf(group, g) : '') + (boardOpen.has(key) ? ' open' : ''), dataset: { group: g } });
+    const row = h('div', { class: 'brow' + (g ? ' c-' + colorOf(group, g) : '') + (boardClosed.has(key) ? '' : ' open'), dataset: { group: g } });
     const more = h('button', { type: 'button', class: 'btn ghost sm bexp', onclick: () => {
-      boardOpen.has(key) ? boardOpen.delete(key) : boardOpen.add(key);
-      more.textContent = row.classList.toggle('open') ? '收合' : '全部展開';
-    } }, boardOpen.has(key) ? '收合' : '全部展開');
+      const open = row.classList.toggle('open');
+      open ? boardClosed.delete(key) : boardClosed.add(key);
+      LS.set('boardClosed', [...boardClosed]);
+      more.textContent = open ? '收合' : '全部展開';
+    } }, boardClosed.has(key) ? '全部展開' : '收合');
     const cards = h('div', { class: 'bcards' }, items.map(it => boardCard(it, keys, group)));
     row.append(h('div', { class: 'bhead' }, label(g), h('span', { class: 'bcount' }, items.length), more), cards);
-    // 一列放得下就不需要展開
-    new ResizeObserver(() => { more.hidden = !row.classList.contains('open') && cards.scrollWidth <= cards.clientWidth + 1; }).observe(cards);
+    // 一列放得下就不需要展開／收合
+    new ResizeObserver(() => {
+      more.hidden = row.classList.contains('open') ? cards.lastElementChild.offsetTop === cards.firstElementChild.offsetTop : cards.scrollWidth <= cards.clientWidth + 1;
+    }).observe(cards);
     return dropTo(row, g);
   });
   const dropBar = empties.length && !READONLY ? h('div', { class: 'bdrop' }, h('span', { class: 'muted' }, '拖到這裡改成'),
@@ -785,8 +874,8 @@ function renderBoard() {
       class: 'btn sm ' + (group === k ? 'primary' : 'ghost'),
       onclick: () => { ui.boardGroup = k; LS.set('boardGroup', k); renderMain(); },
     }, LIST_NAMES[k])),
-    h('span', { class: 'sep' }), sortBtn('board'), fieldsBtn('board'),
-    READONLY ? null : h('span', { class: 'hint' }, isMobile() ? '左右滑看更多；用卡片下方的選單換分組' : '拖曳卡片可直接改分組'));
+    h('span', { class: 'sep' }), sortBtn('board'), fieldsBtn('board'), cardBgBtn(),
+    READONLY ? null : h('span', { class: 'hint' }, isMobile() ? '用卡片下方的選單換分組' : '拖曳卡片可直接改分組'));
   return h('div', { class: 'board-view' }, toolbar, list.length ? h('div', { class: 'board', dataset: { by: group } }, rows) : h('div', { class: 'empty' }, '沒有符合的作品'), dropBar);
 }
 
@@ -797,7 +886,7 @@ function boardCard(it, keys, group) {
     onclick: e => e.stopPropagation(),
     onchange: e => { e.stopPropagation(); const v = e.target.value; if (group === 'status') applyStatus(it, v); else { store.upsert({ ...it, [group]: v }); renderMain(); } },
   }, h('option', { value: '' }, '未分類'), opts(group).map(g => h('option', { value: g }, g)));
-  const el = h('div', { class: 'bcard', draggable: READONLY ? null : 'true', onclick: () => openDrawer(it.id) },
+  const el = h('div', cardProps(it, 'bcard', { draggable: READONLY ? null : 'true', dataset: { id: it.id } }),
     coverEl(it, 'mini'),
     h('div', { class: 'bmeta' }, h('div', { class: 'btitle' }, it.title, musicMark(it)), cardBody(it, keys), READONLY ? null : move));
   el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', it.id); el.classList.add('dragging'); setTimeout(() => el.closest('.board-view')?.classList.add('is-dragging'), 0); });
@@ -830,10 +919,10 @@ function renderGallery() {
   const keys = cardFields('gallery');
   const layout = viewOpt('gallery', 'layout') === 'h' ? 'h' : 'v';
   const cw = Math.max(GW[layout][0], Math.min(GW[layout][1], Number(viewOpt('gallery', 'cardW')) || 160));
-  const grid = h('div', { class: 'gallery ' + layout, style: { '--cw': cw + 'px' } }, list.map(it => h('div', { class: 'gcard', onclick: () => openDrawer(it.id) },
+  const grid = h('div', { class: 'gallery ' + layout, style: { '--cw': cw + 'px' } }, list.map(it => h('div', cardProps(it, 'gcard'),
     coverEl(it, 'poster'),
     h('div', { class: 'gmeta' }, h('div', { class: 'gtitle' }, it.title, musicMark(it)), cardBody(it, keys)))));
-  return h('div', { class: 'gallery-view' }, h('div', { class: 'view-toolbar' }, sortBtn('gallery'), fieldsBtn('gallery'), h('span', { class: 'sep' }), galleryControls(() => {})), grid, list.length ? null : h('div', { class: 'empty' }, '沒有符合的作品'));
+  return h('div', { class: 'gallery-view' }, h('div', { class: 'view-toolbar' }, sortBtn('gallery'), fieldsBtn('gallery'), cardBgBtn(), h('span', { class: 'sep' }), galleryControls(() => {})), grid, list.length ? null : h('div', { class: 'empty' }, '沒有符合的作品'));
 }
 
 // ----- Tier List -----
@@ -894,14 +983,14 @@ function renderTimeline() {
             h('span', {}, its.length + ' 部'),
             (() => { const hm = its.reduce((a, it) => a + (hours(it) || 0), 0); return hm ? h('span', {}, Math.round(hm) + ' 小時') : null; })(),
             people().map(pp => { const v = avg(its, pp.key + 'Score'); return v === '—' ? null : h('span', { class: 'mstat-p' }, avatar(pp, 'xs'), v); }))),
-        h('div', { class: 'month-items' }, its.map(it => h('div', { class: 'mem', onclick: () => openDrawer(it.id) },
+        h('div', { class: 'month-items' }, its.map(it => h('div', cardProps(it, 'mem'),
           coverEl(it, 'poster'),
           h('div', { class: 'mem-meta' },
             h('div', { class: 'gtitle' }, it.title, musicMark(it)),
             h('div', { class: 'gsub' }, it.endDate.slice(5).replace('-', '/'), it.startDate && it.startDate !== it.endDate ? `（${it.startDate.slice(5).replace('-', '/')} 開始）` : ''),
             cardBody(it, keys))))))));
   });
-  return h('div', { class: 'timeline-view' }, h('div', { class: 'view-toolbar flush' }, fieldsBtn('timeline')), years.length ? years : h('div', { class: 'empty' }, '還沒有填「看完日期」的作品'));
+  return h('div', { class: 'timeline-view' }, h('div', { class: 'view-toolbar flush' }, fieldsBtn('timeline'), cardBgBtn()), years.length ? years : h('div', { class: 'empty' }, '還沒有填「看完日期」的作品'));
 }
 
 // ---------------- 新增 / 狀態變更 ----------------
