@@ -252,6 +252,37 @@ export class Store {
     }
   }
 
+  // ---- 其他 JSON 檔（steam.json 等）；檔案不存在回 null ----
+  async readJSON(path) {
+    if (this.mode === 'github') {
+      try { return await (await this.api(`contents/${path}`, { headers: { Accept: 'application/vnd.github.raw' } })).json(); } catch (e) {
+        if (e.status === 404) return null;
+        throw e;
+      }
+    }
+    // 訪客讀 CDN，不佔每小時 60 次的 API 額度
+    const r = await fetch(this.mode === 'local' ? this.localBase + path : `${RAW}/${this.repo}/HEAD/${path}`, { cache: 'no-store' });
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error('GitHub ' + r.status);
+    return r.json();
+  }
+
+  async writeJSON(path, obj, message) {
+    if (this.mode !== 'github') throw new Error('這個模式不能寫入');
+    for (let attempt = 0; ; attempt++) {
+      if (this.saving) await this.saving;
+      try {
+        let sha;
+        try { sha = (await (await this.api(`contents/${path}`)).json()).sha; } catch (e) { if (e.status !== 404) throw e; }
+        await this.api(`contents/${path}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message, content: utf8ToB64(JSON.stringify(obj) + '\n'), ...(sha && { sha }) }) });
+        return;
+      } catch (e) {
+        if ((e.status !== 409 && e.status !== 422) || attempt >= 3) throw e;
+        await new Promise(r => setTimeout(r, 800));
+      }
+    }
+  }
+
   async getFileBlob(path) {
     if (this.mode === 'local') return this.localFiles?.get(path) || (await fetch(this.localBase + path)).blob();
     if (this.mode === 'public') {

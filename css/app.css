@@ -627,3 +627,13 @@ main, .table-wrap, .drawer-body, .modal-body { overscroll-behavior-y: contain; }
 @media (max-width: 760px) { .sections { order: 2; } .sections .tab { padding: 5px 9px; } }
 /* 遊戲頁只有一個人評分，卡片不重複放頭像 */
 .games .score .avatar, .games .quote > .avatar, .games .stats .avatar { display: none; }
+
+/* ---------- Steam ---------- */
+.from-steam { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 33px; }
+.steam-lib { max-height: 34vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; margin: 8px 0 12px; }
+.steam-lib > p { padding: 0 10px; }
+.steam-row { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--line); background: transparent; text-align: left; cursor: pointer; }
+.steam-row:hover, .steam-row.on { background: var(--panel2); }
+.steam-row:disabled { opacity: .5; cursor: default; }
+.steam-row .muted { white-space: nowrap; }
+.lookup > input[type=search] { width: 100%; }
