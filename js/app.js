@@ -3,21 +3,53 @@ import { Store } from './store.js';
 import { initCovers, coverEl, imgEl } from './covers.js';
 import * as lookup from './lookup.js';
 
-// ---------------- 預設選項（沿用 Notion） ----------------
-const DEFAULT_OPTIONS = {
+const params = new URLSearchParams(location.search);
+// 兩個頁面共用同一套程式：影視（預設）、遊戲（網址加 ?games）。資料檔、欄位、選項各自獨立
+const GAME = params.has('games');
+const T = GAME
+  ? { unit: '款', thing: '遊戲', title: '遊戲名稱', end: '完成日期', done: '完成', hours: '遊玩時數' }
+  : { unit: '部', thing: '作品', title: '片名', end: '看完日期', done: '看完', hours: '總時數' };
+
+// ---------------- 預設選項（影視沿用 Notion） ----------------
+const DEFAULT_OPTIONS = GAME ? {
+  status: ['超想玩', '想玩', '遊玩中', '暫停中', '棄坑中', '已破關', '全成就'],
+  platform: ['Steam', 'Switch', 'PlayStation', 'Xbox', 'PC', '手機'],
+  tags: ['動作', '角色扮演', '冒險', '射擊', '策略', '模擬', '解謎', '平台跳躍', '類魂', 'Roguelike', '沙盒', '生存', '恐怖', '劇情', '獨立', '多人', '合作', '運動', '競速', '音樂', '卡牌', '休閒'],
+} : {
   status: ['超想看', '想看', '考慮看', '想推坑', '觀看中', '棄坑中', '已看完'],
   origin: ['日本', '歐美', '韓國', '台灣', '中國', '印度'],
   category: ['動畫', '劇', '實境秀', '動畫電影', '電影'],
   popularity: ['霸權', '有名', '普通', '冷門'],
   tags: ['熱血', '奇幻', '運動', '劇情', '日常', '戀愛', '搞笑', '洋蔥', '治癒', '致鬱', '溫腥', '戰鬥', '音樂', '異世界', '經費', '懸疑', '勵志', '實境', '英雄', '恐怖', '血腥'],
 };
-const LIST_NAMES = { status: '狀態', category: '類別', origin: '產地', popularity: '熱度', tags: '標籤' };
+const LIST_NAMES = GAME ? { status: '狀態', platform: '平台', tags: '類型' } : { status: '狀態', category: '類別', origin: '產地', popularity: '熱度', tags: '標籤' };
+const SELECT_KEYS = Object.keys(LIST_NAMES).filter(k => k !== 'tags');   // 單選欄位
+const GAME_COLORS = { status: { 超想玩: 'red', 想玩: 'blue', 遊玩中: 'yellow', 暫停中: 'gray', 棄坑中: 'purple', 已破關: 'green', 全成就: 'orange' }, platform: { Steam: 'blue', Switch: 'red', PlayStation: 'purple', Xbox: 'green', PC: 'gray', 手機: 'orange' } };
+const DONE = GAME ? ['已破關', '全成就'] : ['已看完'];
+const DOING = GAME ? '遊玩中' : '觀看中';
+const WISH = GAME ? '想玩' : '想看';
 const MOVIE_CATS = ['電影', '動畫電影'];
-const PERSON_KEYS = ['xu', 'zhu'];
+const PERSON_KEYS = GAME ? ['xu'] : ['xu', 'zhu'];   // 遊戲頁只有一個人的評分
 const DEFAULT_PERSON = { xu: '許', zhu: '朱' };
 
 // 表格欄位；label 可以是函式（人名會變）
-const COLUMNS = [
+const COLUMNS = GAME ? [
+  { key: 'cover', label: '封面', w: 52, sort: null },
+  { key: 'title', label: '名稱', w: 220 },
+  { key: 'status', label: '狀態', w: 100 },
+  { key: 'platform', label: '平台', w: 100 },
+  { key: 'tags', label: '類型', w: 170 },
+  { key: 'xuScore', label: '評分', w: 100, num: true },
+  { key: 'xuTier', label: 'Tier', w: 66 },
+  { key: 'hours', label: '遊玩時數', w: 86, num: true },
+  { key: 'ach', label: '成就', w: 130, num: true },
+  { key: 'xuNote', label: '簡評', w: 260 },
+  { key: 'startDate', label: '開始日期', w: 100 },
+  { key: 'endDate', label: '完成日期', w: 100 },
+  { key: 'released', label: '發售日', w: 100 },
+  { key: 'developer', label: '開發商', w: 140 },
+  { key: 'notes', label: '備註', w: 200 },
+] : [
   { key: 'cover', label: '封面', w: 52, sort: null },
   { key: 'title', label: '名稱', w: 220 },
   { key: 'status', label: '狀態', w: 100 },
@@ -40,10 +72,14 @@ const COLUMNS = [
   { key: 'endDate', label: '看完日期', w: 100 },
   { key: 'notes', label: '備註', w: 200 },
 ];
-const DEFAULT_HIDDEN = ['minutes', 'notes', 'xuTier', 'zhuTier'];
+const DEFAULT_HIDDEN = GAME ? ['notes', 'xuTier', 'developer'] : ['minutes', 'notes', 'xuTier', 'zhuTier'];
 
 // 卡片型檢視（看板、封面牆、回憶錄）可選的欄位
-const CARD_FIELDS = [
+const CARD_FIELDS = GAME ? [
+  { key: 'status', label: '狀態' }, { key: 'platform', label: '平台' }, { key: 'hours', label: '遊玩時數' }, { key: 'ach', label: '成就' },
+  { key: 'released', label: '發售日' }, { key: 'developer', label: '開發商' }, { key: 'startDate', label: '開始日期' }, { key: 'endDate', label: '完成日期' },
+  { key: 'tags', label: '類型' }, { key: 'xuScore', label: '評分' }, { key: 'xuNote', label: '簡評' }, { key: 'notes', label: '備註' },
+] : [
   { key: 'status', label: '狀態' }, { key: 'category', label: '類別' }, { key: 'origin', label: '產地' },
   { key: 'popularity', label: '熱度' }, { key: 'season', label: '季度' }, { key: 'premiere', label: '首播日' },
   { key: 'episodes', label: '集數' }, { key: 'hours', label: '總時數' }, { key: 'startDate', label: '觀看日期' },
@@ -52,7 +88,12 @@ const CARD_FIELDS = [
   { key: 'xuNote', label: () => pname('xu') + '的簡評' }, { key: 'zhuNote', label: () => pname('zhu') + '的簡評' },
   { key: 'notes', label: '備註' },
 ];
-const DEFAULT_CARD_FIELDS = {
+const DEFAULT_CARD_FIELDS = GAME ? {
+  board: ['platform', 'hours', 'ach', 'xuScore'],
+  gallery: ['status', 'platform', 'hours', 'xuScore'],
+  timeline: ['platform', 'hours', 'ach', 'xuScore', 'xuNote'],
+  tier: ['title'],
+} : {
   board: ['category', 'origin', 'season', 'xuScore', 'zhuScore'],
   gallery: ['status', 'category', 'season', 'xuScore', 'zhuScore'],
   timeline: ['category', 'xuScore', 'zhuScore', 'xuNote', 'zhuNote'],
@@ -69,13 +110,15 @@ const VIEWS = [
 ];
 
 // ---------------- 狀態 ----------------
+// 檢視、篩選等設定兩個頁面分開記；token、外觀等共用
+const lsKey = k => 'ml.' + (GAME && /^(view|filter|tierPerson|tierScope|boardGroup|boardClosed|peek|view\.(?!site$).+)$/.test(k) ? 'game.' : '') + k;
 const LS = {
-  get: (k, d) => { try { const v = JSON.parse(localStorage.getItem('ml.' + k)); return v ?? d; } catch { return d; } },
-  set: (k, v) => localStorage.setItem('ml.' + k, JSON.stringify(v)),
+  get: (k, d) => { try { const v = JSON.parse(localStorage.getItem(lsKey(k))); return v ?? d; } catch { return d; } },
+  set: (k, v) => localStorage.setItem(lsKey(k), JSON.stringify(v)),
 };
 // 篩選：這幾項都可複選，存成陣列（舊版存在本機的單選字串在這裡轉換）
-const MULTI_FILTERS = ['status', 'category', 'origin', 'tag'];
-const emptyFilter = () => ({ q: '', status: [], category: [], origin: [], tag: [], tagAll: false, todo: false });
+const MULTI_FILTERS = GAME ? ['status', 'platform', 'tag'] : ['status', 'category', 'origin', 'tag'];
+const emptyFilter = () => ({ q: '', ...Object.fromEntries(MULTI_FILTERS.map(k => [k, []])), tagAll: false, todo: false });
 function loadFilter() {
   const f = { ...emptyFilter(), ...LS.get('filter', {}) };
   for (const k of MULTI_FILTERS) if (!Array.isArray(f[k])) f[k] = f[k] ? [f[k]] : [];
@@ -91,7 +134,6 @@ const ui = {
   draft: null,       // 新增視窗裡還沒存的作品（id 同 editingId）
 };
 let cfg = LS.get('cfg', { token: '', repo: 'alex86106pig/media-list-data' });
-const params = new URLSearchParams(location.search);
 const APP_VERSION = document.querySelector('meta[name="version"]')?.content || '?';
 const LOCAL_MODE = params.has('local');
 // 沒有 token = 訪客唯讀；?readonly 可強制用唯讀畫面看（測試用）
@@ -116,7 +158,7 @@ const BUILTIN_VIEW = {
 };
 const normSort = v => (Array.isArray(v) ? v : v && v.key ? [v] : []).filter(x => x && x.key).map(x => ({ key: x.key, dir: x.dir < 0 ? -1 : 1 }));
 (function migrateViewPrefs() {   // 舊版存在本機的排序／欄位 → 新格式（只做一次）
-  if (LS.get('viewMigrated', false)) return;
+  if (GAME || LS.get('viewMigrated', false)) return;
   const o = {};
   const add = (v, k, val) => { if (val != null) o[v] = { ...(o[v] || {}), [k]: val }; };
   add('table', 'sort', LS.get('sort.table', LS.get('sort', null)) && normSort(LS.get('sort.table', LS.get('sort', null))));
@@ -127,7 +169,11 @@ const normSort = v => (Array.isArray(v) ? v : v && v.key ? [v] : []).filter(x =>
   LS.set('viewMigrated', true);
 })();
 const localView = v => LS.get('view.' + v, {});
-const sharedView = v => (store && store.settings.viewDefaults && store.settings.viewDefaults[v]) || {};
+// 名稱、頭像、Tier、網頁外觀放在影視的資料檔，兩頁共用；遊戲頁只讀不寫（base）
+let base = null;
+const common = () => ((GAME ? base : store) || { settings: {} }).settings;
+const vdef = (st, v) => (st.viewDefaults && st.viewDefaults[v]) || {};
+const sharedView = v => v === 'site' ? vdef(common(), v) : v === 'card' ? { ...vdef(common(), v), ...vdef(store ? store.settings : {}, v) } : vdef(store ? store.settings : {}, v);
 function viewOpt(v, k) {
   const l = localView(v); if (l[k] !== undefined) return l[k];
   const sh = sharedView(v); if (sh[k] !== undefined) return sh[k];
@@ -158,7 +204,7 @@ const cardFields = view => viewOpt(view, 'fields');
 
 // 人
 const person = key => {
-  const s = (store && store.settings.people && store.settings.people[key]) || {};
+  const s = (common().people && common().people[key]) || {};
   return { key, name: s.name || DEFAULT_PERSON[key], avatar: s.avatar || '' };
 };
 const people = () => PERSON_KEYS.map(person);
@@ -176,14 +222,20 @@ function isHidden(it, key) {
   return !peekSet.has(it.id);
 }
 // 待評分：我還沒評，且已看完或對方已經評了
-const isTodo = it => { const m = me(); if (!m || isNum(it[m + 'Score'])) return false; return it.status === '已看完' || PERSON_KEYS.some(k => k !== m && isNum(it[k + 'Score'])); };
+const isTodo = it => { const m = me(); if (!m || isNum(it[m + 'Score'])) return false; return DONE.includes(it.status) || PERSON_KEYS.some(k => k !== m && isNum(it[k + 'Score'])); };
 function peek(id) { peekSet.add(id); LS.set('peek', [...peekSet]); }
 const ownerOf = k => PERSON_KEYS.find(p => k.startsWith(p));
 const orderedPeople = () => { const m = me(); return m ? [person(m), ...people().filter(p => p.key !== m)] : people(); };
 const lockTag = (p, text = '已評') => h('span', { class: 'locked', title: `你還沒評分，先隱藏${p.name}的評分與簡評` }, avatar(p, 'xs'), '🔒 ' + text);
 
+// 時數：影視 = 集數 × 單集分鐘；遊戲 = 遊玩時數
+const hoursOf = it => GAME ? (isNum(it.playHours) ? it.playHours : null) : hours(it);
+const achPct = it => isNum(it.achTotal) && it.achTotal > 0 ? Math.min(100, Math.round((it.achDone || 0) / it.achTotal * 100)) : null;
+const achText = it => achPct(it) == null ? '' : `${it.achDone || 0}/${it.achTotal}（${achPct(it)}%）`;
+const achView = it => achPct(it) == null ? null : h('span', { class: 'ach' + (achPct(it) === 100 ? ' full' : ''), title: `成就 ${achText(it)}` }, '🏆 ', achText(it), h('i', { style: { '--p': achPct(it) + '%' } }));
+
 // 顏色
-const colorOf = (list, v) => (store.settings.optionColors && store.settings.optionColors[list] && store.settings.optionColors[list][v]) || autoColor(v);
+const colorOf = (list, v) => (store.settings.optionColors && store.settings.optionColors[list] && store.settings.optionColors[list][v]) || (GAME && GAME_COLORS[list] && GAME_COLORS[list][v]) || autoColor(v);
 const optPill = (list, v) => v ? h('span', { class: 'pill c-' + colorOf(list, v) }, v) : null;
 
 // ---------------- 外觀：主題與重點色 ----------------
@@ -342,8 +394,10 @@ async function boot() {
   // 讓手機可以「安裝到主畫面」；sw.js 不快取任何東西
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
   buildChrome();
-  document.body.classList.toggle('readonly', READONLY);
-  store = new Store({ token: READONLY ? '' : cfg.token, repo: LOCAL_MODE ? 'local-test' : cfg.repo, mode: LOCAL_MODE ? 'local' : READONLY ? 'public' : 'github' });
+  document.body.classList.toggle('readonly', READONLY); document.body.classList.toggle('games', GAME);
+  const conn = { token: READONLY ? '' : cfg.token, repo: LOCAL_MODE ? 'local-test' : cfg.repo, mode: LOCAL_MODE ? 'local' : READONLY ? 'public' : 'github' };
+  if (GAME) { base = new Store(conn); base.loadCache(); }
+  store = new Store(GAME ? { ...conn, path: 'games.json', cacheKey: 'ml.cache.games.v1', optional: true } : conn);
   initCovers(store);
   store.onStatus = setSync;
   store.onRemoteChange = () => { render(); if (ui.editingId && !ui.draft) refreshDrawer(); };
@@ -351,11 +405,12 @@ async function boot() {
   else renderEmpty('載入中…');
   try {
     setSync('loading');
+    if (base) await base.load();   // 名稱、頭像、Tier；連不到資料 repo 也會在這裡先發現
     await store.load();
     setSync(READONLY ? 'readonly' : LOCAL_MODE ? 'local' : 'ok');
     render();
     if (!READONLY && store.pendingCount) { toast(`上次有 ${store.pendingCount} 筆修改沒存成功，正在補存…`); store.save(); }
-    if (!READONLY && LS.get('me', undefined) === undefined) openWhoAmI(true);
+    if (!READONLY && !GAME && LS.get('me', undefined) === undefined) openWhoAmI(true);
   } catch (e) {
     setSync('error', e);
     if (READONLY) toast('讀取失敗：資料 repo 可能還沒公開');
@@ -371,6 +426,19 @@ async function boot() {
 function buildChrome() {
   $('#brand').title = READONLY ? '' : '名稱可在設定修改';
   if (!$('#appVer')) $('#brand').append(h('small', { id: 'appVer', class: 'ver', title: '網頁版本' }, 'v' + APP_VERSION));
+  if (!$('#sections')) $('.brand').after(h('nav', { id: 'sections', class: 'views sections', 'aria-label': '切換頁面' }, [[false, '🎬 影視'], [true, '🎮 遊戲']].map(([g, label]) => {
+    const q = new URLSearchParams(location.search); q.delete('games');
+    const rest = [...q].map(([k, v]) => v ? `${k}=${encodeURIComponent(v)}` : k);
+    if (g) rest.unshift('games');
+    const href = location.pathname + (rest.length ? '?' + rest.join('&') : '');
+    return h('a', { class: 'tab' + (g === GAME ? ' active' : ''), href, 'aria-current': g === GAME ? 'page' : null, onclick: async e => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      if (g === GAME) return;
+      if (store && !READONLY && store.pendingCount) { toast('先存好修改再切換…'); await store.saving; await store.save(); }
+      location.href = href;
+    } }, label);
+  })));
   const tabs = $('#viewTabs');
   tabs.replaceChildren(...VIEWS.map(v => h('button', {
     class: 'tab' + (ui.view === v.key ? ' active' : ''), dataset: { view: v.key },
@@ -417,14 +485,12 @@ function filtered() {
   const f = ui.filter;
   const q = f.q.trim().toLowerCase();
   return store.items.filter(it => {
-    if (f.status.length && !f.status.includes(it.status)) return false;
-    if (f.category.length && !f.category.includes(it.category)) return false;
-    if (f.origin.length && !f.origin.includes(it.origin)) return false;
+    if (MULTI_FILTERS.some(k => k !== 'tag' && f[k].length && !f[k].includes(it[k]))) return false;
     if (f.tag.length && !f.tag[f.tagAll ? 'every' : 'some'](t => (it.tags || []).includes(t))) return false;
     if (f.todo && me() && !isTodo(it)) return false;
     if (q) {
       const notes = PERSON_KEYS.filter(k => !isHidden(it, k)).flatMap(k => [it[k + 'Note'], it[k + 'Review']]);
-      const hay = [it.title, ...notes, it.notes, it.season, ...(it.tags || [])].join(' ').toLowerCase();
+      const hay = [it.title, it.nameEn, it.developer, ...notes, it.notes, it.season, ...(it.tags || [])].join(' ').toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -434,7 +500,8 @@ function filtered() {
 function sortVal(it, key) {
   if (/^(xu|zhu)(Score|Tier|Note)$/.test(key) && isHidden(it, ownerOf(key))) return null;   // 遮住的不參與排序，免得從順序猜到
   switch (key) {
-    case 'hours': return hours(it) ?? null;
+    case 'hours': return hoursOf(it) ?? null;
+    case 'ach': return achPct(it);
     case 'premiere': return premiereKey(it.premiere) || null;
     case 'status': return opts('status').indexOf(it.status);
     case 'xuTier': return isNum(it.xuScore) ? it.xuScore : null;
@@ -480,10 +547,10 @@ function sharedFooter(view, k, rerender, what) {
     h('p', { class: 'muted' }, what ? `「存成所有人的預設」會一起存：${what}。` : '', custom
       ? '目前是這台裝置自己的設定，只有你看得到。'
       : (keys.some(x => sharedView(view)[x] !== undefined) ? '目前用的是共用預設。' : '目前用的是內建預設。'),
-      READONLY ? '' : '按「存成所有人的預設」後，所有人（包含用網址打開的唯讀訪客）都會用這個設定；各自之後再改只影響自己的裝置。'),
+      READONLY ? '' : GAME && view === 'site' ? '外觀兩頁共用；要存成所有人的預設，請到影視頁的設定。' : '按「存成所有人的預設」後，所有人（包含用網址打開的唯讀訪客）都會用這個設定；各自之後再改只影響自己的裝置。'),
     h('div', { class: 'row end' },
       custom ? h('button', { class: 'btn ghost sm', onclick: () => { keys.forEach(x => setViewLocal(view, x, undefined)); renderMain(); rerender(); } }, '恢復共用預設') : null,
-      READONLY ? null : h('button', { class: 'btn primary sm', onclick: () => { saveShared(view, keys); renderMain(); rerender(); } }, '存成所有人的預設')),
+      READONLY || (GAME && view === 'site') ? null : h('button', { class: 'btn primary sm', onclick: () => { saveShared(view, keys); renderMain(); rerender(); } }, '存成所有人的預設')),
   ];
 }
 
@@ -535,7 +602,7 @@ function renderFilters() {
       put(btn, v.length ? [v.slice(0, 3).map(pill), v.length > 3 ? h('span', { class: 'muted' }, '+' + (v.length - 3)) : null] : '全部' + name, ' ▾');
     };
     const panel = h('div', { class: 'fdd-panel', hidden: true, onclick: e => e.stopPropagation() },
-      key === 'tag' ? h('label', { class: 'fdd-opt fdd-all' }, h('input', { type: 'checkbox', checked: !!f.tagAll, onchange: e => { f.tagAll = e.target.checked; apply(); } }), '要同時符合勾選的標籤') : null,
+      key === 'tag' ? h('label', { class: 'fdd-opt fdd-all' }, h('input', { type: 'checkbox', checked: !!f.tagAll, onchange: e => { f.tagAll = e.target.checked; apply(); } }), '要同時符合勾選的' + LIST_NAMES.tags) : null,
       h('div', { class: 'fdd-list' + (list.length > 10 ? ' two' : '') }, list.map(v => h('label', { class: 'fdd-opt' },
         h('input', { type: 'checkbox', checked: f[key].includes(v), onchange: e => { f[key] = e.target.checked ? [...f[key], v] : f[key].filter(x => x !== v); apply(); } }), pill(v)))),
       h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { f[key] = []; save(); } }, '清除' + name));
@@ -544,14 +611,14 @@ function renderFilters() {
   };
   if (!renderFilters.bound) { renderFilters.bound = true; document.addEventListener('click', () => { if (document.querySelector('.fdd-panel:not([hidden])')) renderFilters(); }); }
   const search = h('input', {
-    id: 'fSearch', type: 'search', placeholder: '搜尋名稱、簡評、標籤（/）', value: f.q,
+    id: 'fSearch', type: 'search', placeholder: `搜尋名稱、簡評、${LIST_NAMES.tags}（/）`, value: f.q,
     oninput: debounce(e => { f.q = e.target.value; LS.set('filter', f); renderMain(); updateCount(); }, 150),
   });
   const any = f.q || MULTI_FILTERS.some(k => f[k].length) || f.todo;
   const m = me();
   const todoN = m ? store.items.filter(isTodo).length : 0;
   const todo = m ? h('button', {
-    class: 'chip todo' + (f.todo ? ' on' : ''), title: '已看完或對方已評、但我還沒評分',
+    class: 'chip todo' + (f.todo ? ' on' : ''), title: GAME ? '已完成但還沒評分' : '已看完或對方已評、但我還沒評分',
     onclick: () => { f.todo = !f.todo; save(); },
   }, `✍ ${pname(m)}待評分 ${todoN}`) : null;
   // 手機上：搜尋 + 「篩選」按鈕常駐，其餘收進 .fmore，點按鈕才展開
@@ -564,25 +631,22 @@ function renderFilters() {
       '篩選', nActive ? ` (${nActive})` : '', ' ▾'),
     h('div', { class: 'fmore' },
       todo,
-      multi('status', '狀態', 'status'),
-      multi('category', '類別', 'category'),
-      multi('origin', '產地', 'origin'),
-      multi('tag', '標籤', 'tags'),
+      MULTI_FILTERS.map(k => { const list = k === 'tag' ? 'tags' : k; return multi(k, LIST_NAMES[list], list); }),
       any ? h('button', { class: 'btn ghost sm', onclick: () => { ui.filter = emptyFilter(); LS.set('filter', ui.filter); render(); } }, '清除篩選') : null),
-    h('span', { class: 'count', id: 'fCount' }, `${filtered().length} / ${store.items.length} 部`),
+    h('span', { class: 'count', id: 'fCount' }, `${filtered().length} / ${store.items.length} ${T.unit}`),
   );
 }
-function updateCount() { const c = $('#fCount'); if (c) c.textContent = `${filtered().length} / ${store.items.length} 部`; }
+function updateCount() { const c = $('#fCount'); if (c) c.textContent = `${filtered().length} / ${store.items.length} ${T.unit}`; }
 
 // ---------------- 主畫面 ----------------
 function render() {
   if (!store) return;
-  setTiers(store.settings.tiers);
+  setTiers(common().tiers);
   applyTheme();
-  const title = store.settings.siteTitle || 'Our Media List';
-  $('#brandText').textContent = title; document.title = title;
+  const title = common().siteTitle || 'Our Media List';
+  $('#brandText').textContent = title; document.title = GAME ? `遊戲｜${title}` : title;
   const m = me();
-  if (READONLY) $('#btnMe').hidden = true;
+  if (READONLY || GAME) $('#btnMe').hidden = true;
   else put($('#btnMe'), m ? [avatar(person(m), 'xs'), person(m).name, blindOn() ? ' 🔒' : ''] : '我是誰？');
   renderNotice();
   renderFilters();
@@ -651,12 +715,13 @@ function cardBody(it, keys) {
   const meta = []; const scores = []; const notes = []; let tags = null;
   for (const k of keys) {
     switch (k) {
-      case 'status': case 'category': case 'origin': case 'popularity': { const p = optPill(k, it[k]); if (p) meta.push(p); break; }
-      case 'season': case 'premiere': if (it[k]) meta.push(h('span', { class: 'meta-t' }, it[k])); break;
+      case 'status': case 'category': case 'origin': case 'popularity': case 'platform': { const p = optPill(k, it[k]); if (p) meta.push(p); break; }
+      case 'ach': { const a = achView(it); if (a) meta.push(a); break; }
+      case 'season': case 'premiere': case 'developer': case 'released': if (it[k]) meta.push(h('span', { class: 'meta-t' }, it[k])); break;
       case 'episodes': if (isNum(it.episodes)) meta.push(h('span', { class: 'meta-t' }, it.episodes + ' 集')); break;
-      case 'hours': { const v = hours(it); if (v != null) meta.push(h('span', { class: 'meta-t' }, v + ' 小時')); break; }
+      case 'hours': { const v = hoursOf(it); if (v != null) meta.push(h('span', { class: 'meta-t' }, v + ' 小時')); break; }
       case 'startDate': if (it.startDate) meta.push(h('span', { class: 'meta-t' }, '開始 ' + it.startDate)); break;
-      case 'endDate': if (it.endDate) meta.push(h('span', { class: 'meta-t' }, '看完 ' + it.endDate)); break;
+      case 'endDate': if (it.endDate) meta.push(h('span', { class: 'meta-t' }, T.done + ' ' + it.endDate)); break;
       case 'tags': if (it.tags && it.tags.length) tags = h('div', { class: 'tags' }, it.tags.map(t => optPill('tags', t))); break;
       case 'xuScore': case 'zhuScore': {
         if (!isNum(it[k])) break;
@@ -705,7 +770,7 @@ function renderMobileList() {
   wrap.addEventListener('scroll', () => requestAnimationFrame(draw), { passive: true });
   new ResizeObserver(() => { lastRange = ''; draw(); }).observe(wrap);
   return h('div', { class: 'table-view' }, h('div', { class: 'view-toolbar' }, sortBtn('table'), fieldsBtn('table')), wrap,
-    rows.length ? null : h('div', { class: 'empty' }, '沒有符合的作品'));
+    rows.length ? null : h('div', { class: 'empty' }, '沒有符合的' + T.thing));
 }
 function mobileRow(it, top) {
   const scores = people().map(p => {
@@ -718,7 +783,7 @@ function mobileRow(it, top) {
     coverEl(it, 'mini'),
     h('div', { class: 'mrow-main' },
       h('div', { class: 'btitle' }, it.title || '（未命名）', musicMark(it)),
-      h('div', { class: 'meta' }, optPill('status', it.status), optPill('category', it.category), it.season ? h('span', { class: 'meta-t' }, it.season) : null),
+      h('div', { class: 'meta' }, optPill('status', it.status), optPill(GAME ? 'platform' : 'category', GAME ? it.platform : it.category), it.season ? h('span', { class: 'meta-t' }, it.season) : null, GAME && hoursOf(it) != null ? h('span', { class: 'meta-t' }, hoursOf(it) + ' 小時') : null),
       h('div', { class: 'bscores' }, scores)));
 }
 
@@ -780,7 +845,7 @@ function renderTable() {
   };
   wrap.addEventListener('scroll', () => requestAnimationFrame(draw), { passive: true });
   new ResizeObserver(() => { lastRange = ''; draw(); }).observe(wrap);
-  return h('div', { class: 'table-view' }, toolbar, wrap, rows.length ? null : h('div', { class: 'empty' }, '沒有符合的作品'));
+  return h('div', { class: 'table-view' }, toolbar, wrap, rows.length ? null : h('div', { class: 'empty' }, '沒有符合的' + T.thing));
 }
 
 function tableRow(it, cols, tpl, top) {
@@ -794,9 +859,10 @@ function tableRow(it, cols, tpl, top) {
         onclick: e => e.stopPropagation(),
         onchange: e => { e.stopPropagation(); applyStatus(it, e.target.value); },
       }, h('option', { value: '' }, '—'), opts('status').map(s => h('option', { value: s }, s)));
-      case 'category': case 'origin': case 'popularity': return optPill(c.key, it[c.key]) || '';
+      case 'category': case 'origin': case 'popularity': case 'platform': return optPill(c.key, it[c.key]) || '';
+      case 'ach': return achView(it) || '';
       case 'tags': return h('span', { class: 'tags' }, (it.tags || []).map(t => optPill('tags', t)));
-      case 'hours': { const v = hours(it); return v == null ? '' : v + ' h'; }
+      case 'hours': { const v = hoursOf(it); return v == null ? '' : v + ' h'; }
       case 'xuScore': case 'zhuScore': case 'xuTier': case 'zhuTier': {
         const pk = ownerOf(c.key); const sc = it[pk + 'Score'];
         if (!isNum(sc)) return '';
@@ -903,7 +969,7 @@ function openCardBg() {
         onchange: draw,
       }), out);
     };
-    const HINT = { tint: '從封面取主色做成漸層。', cover: '直接用封面當背景，預設調暗讓字看得清楚。', tier: '用評分的 Tier 顏色；兩人都有評分時取平均，還沒評分的作品維持純色。', none: '不加背景。' };
+    const HINT = { tint: '從封面取主色做成漸層。', cover: '直接用封面當背景，預設調暗讓字看得清楚。', tier: '用評分的 Tier 顏色；兩人都有評分時取平均，還沒評分的維持純色。', none: '不加背景。' };
     put(body,
       h('div', { class: 'row' }, CARD_BG_MODES.map(([k, l]) => h('button', { type: 'button', class: 'btn sm ' + (m === k ? 'primary' : 'ghost'), onclick: () => { change({ mode: k }); draw(); } }, l))),
       h('p', { class: 'muted' }, HINT[m]),
@@ -964,13 +1030,13 @@ function renderBoard() {
     empties.map(g => dropTo(h('div', { class: 'bdrop-to c-' + colorOf(group, g) }, label(g)), g))) : null;
   const toolbar = h('div', { class: 'view-toolbar' },
     h('span', {}, '分組：'),
-    ['status', 'category', 'origin', 'popularity'].map(k => h('button', {
+    SELECT_KEYS.map(k => h('button', {
       class: 'btn sm ' + (group === k ? 'primary' : 'ghost'),
       onclick: () => { ui.boardGroup = k; LS.set('boardGroup', k); renderMain(); },
     }, LIST_NAMES[k])),
     h('span', { class: 'sep' }), sortBtn('board'), fieldsBtn('board'), cardBgBtn(),
     READONLY ? null : h('span', { class: 'hint' }, isMobile() ? '用卡片下方的選單換分組' : '拖曳卡片可直接改分組'));
-  return h('div', { class: 'board-view' }, toolbar, list.length ? h('div', { class: 'board', dataset: { by: group } }, rows) : h('div', { class: 'empty' }, '沒有符合的作品'), dropBar);
+  return h('div', { class: 'board-view' }, toolbar, list.length ? h('div', { class: 'board', dataset: { by: group } }, rows) : h('div', { class: 'empty' }, '沒有符合的' + T.thing), dropBar);
 }
 
 function boardCard(it, keys, group) {
@@ -1016,28 +1082,28 @@ function renderGallery() {
   const grid = h('div', { class: 'gallery ' + layout, style: { '--cw': cw + 'px' } }, list.map(it => h('div', cardProps(it, 'gcard'),
     coverEl(it, 'poster'),
     h('div', { class: 'gmeta' }, h('div', { class: 'gtitle' }, it.title, musicMark(it)), cardBody(it, keys)))));
-  return h('div', { class: 'gallery-view' }, h('div', { class: 'view-toolbar' }, sortBtn('gallery'), fieldsBtn('gallery'), cardBgBtn(), h('span', { class: 'sep' }), galleryControls(() => {})), grid, list.length ? null : h('div', { class: 'empty' }, '沒有符合的作品'));
+  return h('div', { class: 'gallery-view' }, h('div', { class: 'view-toolbar' }, sortBtn('gallery'), fieldsBtn('gallery'), cardBgBtn(), h('span', { class: 'sep' }), galleryControls(() => {})), grid, list.length ? null : h('div', { class: 'empty' }, '沒有符合的' + T.thing));
 }
 
 // ----- Tier List -----
 function renderTier() {
-  const p = ui.tierPerson;
+  const p = GAME ? 'xu' : ui.tierPerson;
   const isAvg = p === 'avg';   // 兩人平均：兩人都評過才算
   const scores = it => PERSON_KEYS.filter(k => isNum(it[k + 'Score']));
   const val = it => isAvg ? (scores(it).length === PERSON_KEYS.length ? avgScore(PERSON_KEYS.map(k => it[k + 'Score'])) : null) : it[p + 'Score'];
   const concealed = it => isAvg ? scores(it).some(k => isHidden(it, k)) : isHidden(it, p);
-  const scope = ui.tierScope;
+  const scope = GAME ? 'all' : ui.tierScope;
   const tiers = getTiers();
   const list = filtered().filter(it => scope === 'all' ? true : scope === 'movie' ? MOVIE_CATS.includes(it.category) : !MOVIE_CATS.includes(it.category));
   const rated = list.filter(it => isNum(val(it)) && !concealed(it)).sort((a, b) => val(b) - val(a));
   const hiddenCount = list.filter(it => (isAvg ? scores(it).length > 0 : isNum(val(it))) && concealed(it)).length;
-  const unrated = isAvg ? list.filter(it => scores(it).length === 1 && !concealed(it)) : list.filter(it => !isNum(val(it)) && it.status === '已看完');
+  const unrated = isAvg ? list.filter(it => scores(it).length === 1 && !concealed(it)) : list.filter(it => !isNum(val(it)) && DONE.includes(it.status));
   const rule = tiers.map((t, i) => i === tiers.length - 1 ? `其餘 ${t.label}` : `≥${t.min} ${t.label}`).join('、');
   const toolbar = h('div', { class: 'view-toolbar' },
-    people().map(pp => h('button', { class: 'btn sm person-btn ' + (p === pp.key ? 'primary' : 'ghost'), onclick: () => { ui.tierPerson = pp.key; LS.set('tierPerson', pp.key); renderMain(); } }, avatar(pp, 'xs'), pp.name + '的')),
+    GAME ? null : [people().map(pp => h('button', { class: 'btn sm person-btn ' + (p === pp.key ? 'primary' : 'ghost'), onclick: () => { ui.tierPerson = pp.key; LS.set('tierPerson', pp.key); renderMain(); } }, avatar(pp, 'xs'), pp.name + '的')),
     h('button', { class: 'btn sm person-btn ' + (isAvg ? 'primary' : 'ghost'), onclick: () => { ui.tierPerson = 'avg'; LS.set('tierPerson', 'avg'); renderMain(); } }, people().map(pp => avatar(pp, 'xs')), '兩人平均'),
     h('span', { class: 'sep' }),
-    [['all', '全部'], ['series', '影集・動畫'], ['movie', '電影']].map(([k, l]) => h('button', { class: 'btn sm ' + (scope === k ? 'primary' : 'ghost'), onclick: () => { ui.tierScope = k; LS.set('tierScope', k); renderMain(); } }, l)),
+    [['all', '全部'], ['series', '影集・動畫'], ['movie', '電影']].map(([k, l]) => h('button', { class: 'btn sm ' + (scope === k ? 'primary' : 'ghost'), onclick: () => { ui.tierScope = k; LS.set('tierScope', k); renderMain(); } }, l))],
     h('span', { class: 'hint' }, `分級：${rule}（可在設定修改）`));
   const rows = tiers.map(t => {
     const items = rated.filter(it => tierOf(val(it)) === t);
@@ -1050,7 +1116,7 @@ function renderTier() {
     `🔒 還有 ${hiddenCount} 部${isAvg ? '對方' : pname(p)}評過、但你（${pname(me())}）還沒評分的作品，先不顯示。`,
     h('button', { class: 'btn ghost sm', onclick: () => { ui.filter.todo = true; LS.set('filter', ui.filter); render(); } }, '去補評分')) : null;
   return h('div', { class: 'tier-view' }, toolbar, hiddenNote, h('div', { class: 'tiers' }, rows),
-    unrated.length ? h('div', { class: 'unrated' }, h('b', {}, isAvg ? `只有一人評分，還不能算平均（${unrated.length}）：` : `已看完但${pname(p)}還沒評分（${unrated.length}）：`),
+    unrated.length ? h('div', { class: 'unrated' }, h('b', {}, isAvg ? `只有一人評分，還不能算平均（${unrated.length}）：` : `已${T.done}但${GAME ? '' : pname(p)}還沒評分（${unrated.length}）：`),
       unrated.map(it => h('button', { class: 'chip', onclick: () => openDrawer(it.id) }, it.title, isAvg ? h('span', { class: 'muted' }, ` 缺${pname(PERSON_KEYS.find(k => !isNum(it[k + 'Score'])))}`) : null))) : null);
 }
 
@@ -1066,20 +1132,20 @@ function renderTimeline() {
   }
   const avg = (arr, k) => { const v = arr.filter(x => !isHidden(x, ownerOf(k))).map(x => x[k]).filter(isNum); return v.length ? (v.reduce((a, b) => a + b, 0) / v.length).toFixed(1) : '—'; };
   const years = [...byYear].map(([y, items]) => {
-    const hrs = items.reduce((a, it) => a + (hours(it) || 0), 0);
+    const hrs = items.reduce((a, it) => a + (hoursOf(it) || 0), 0);
     const months = new Map();
     for (const it of items) { const m = it.endDate.slice(0, 7); if (!months.has(m)) months.set(m, []); months.get(m).push(it); }
     return h('section', { class: 'year' },
       h('div', { class: 'year-head' }, h('h2', {}, y),
         h('div', { class: 'stats' },
-          h('span', {}, h('b', {}, items.length), ' 部'),
+          h('span', {}, h('b', {}, items.length), ' ' + T.unit),
           h('span', {}, h('b', {}, Math.round(hrs)), ' 小時'),
-          people().map(pp => h('span', { class: 'stat-p' }, avatar(pp, 'xs'), pp.name + '平均 ', h('b', {}, avg(items, pp.key + 'Score')))))),
+          people().map(pp => h('span', { class: 'stat-p' }, avatar(pp, 'xs'), (GAME ? '' : pp.name) + '平均 ', h('b', {}, avg(items, pp.key + 'Score')))))),
       [...months].map(([m, its]) => h('div', { class: 'month' },
         h('div', { class: 'month-label' }, h('b', {}, ymLabel(m + '-01')),
           h('div', { class: 'mstats' },
-            h('span', {}, its.length + ' 部'),
-            (() => { const hm = its.reduce((a, it) => a + (hours(it) || 0), 0); return hm ? h('span', {}, Math.round(hm) + ' 小時') : null; })(),
+            h('span', {}, its.length + ' ' + T.unit),
+            (() => { const hm = its.reduce((a, it) => a + (hoursOf(it) || 0), 0); return hm ? h('span', {}, Math.round(hm) + ' 小時') : null; })(),
             people().map(pp => { const v = avg(its, pp.key + 'Score'); return v === '—' ? null : h('span', { class: 'mstat-p' }, avatar(pp, 'xs'), v); }))),
         h('div', { class: 'month-items' }, its.map(it => h('div', cardProps(it, 'mem'),
           coverEl(it, 'poster'),
@@ -1088,15 +1154,15 @@ function renderTimeline() {
             h('div', { class: 'gsub' }, it.endDate.slice(5).replace('-', '/'), it.startDate && it.startDate !== it.endDate ? `（${it.startDate.slice(5).replace('-', '/')} 開始）` : ''),
             cardBody(it, keys))))))));
   });
-  return h('div', { class: 'timeline-view' }, h('div', { class: 'view-toolbar flush' }, fieldsBtn('timeline'), cardBgBtn()), years.length ? years : h('div', { class: 'empty' }, '還沒有填「看完日期」的作品'));
+  return h('div', { class: 'timeline-view' }, h('div', { class: 'view-toolbar flush' }, fieldsBtn('timeline'), cardBgBtn()), years.length ? years : h('div', { class: 'empty' }, `還沒有填「${T.end}」的${T.thing}`));
 }
 
 // ---------------- 新增 / 狀態變更 ----------------
 function applyStatus(it, status) {
   if (READONLY) return;
   const next = { ...it, status };
-  if (status === '已看完' && !next.endDate) next.endDate = todayISO();
-  if (status === '觀看中' && !next.startDate) next.startDate = todayISO();
+  if (DONE.includes(status) && !next.endDate) next.endDate = todayISO();
+  if (status === DOING && !next.startDate) next.startDate = todayISO();
   putItem(next);
   if (!isDraft(it.id)) renderMain();
   if (ui.editingId === it.id) refreshDrawer();
@@ -1116,7 +1182,7 @@ function openAdd() {
   if (!store) return openSetup();
   const st = opts('status');
   dropDraft();
-  ui.draft = { id: uid(), title: '', status: st.includes('想看') ? '想看' : st[0], tags: [] };
+  ui.draft = { id: uid(), title: '', status: st.includes(WISH) ? WISH : st[0], tags: [] };
   ui.draftBase = JSON.stringify(ui.draft);
   openDrawer(ui.draft.id);
   $('#draftTitle').focus();
@@ -1166,7 +1232,7 @@ function closeDrawer(o) {
   // 用返回鍵關閉時，文字框可能還沒失去焦點；先讓它觸發 change 存檔，才不會漏掉正在打的字
   const d = $('#drawer'), act = document.activeElement;
   if (ui.editingId && d.contains(act) && getItem(ui.editingId)) act.blur();
-  if (ui.draft && !(o && o.force === true) && draftDirty() && !confirm('這部作品還沒儲存，確定要放棄嗎？')) { syncBack(); return false; }
+  if (ui.draft && !(o && o.force === true) && draftDirty() && !confirm(`這${T.unit}${T.thing}還沒儲存，確定要放棄嗎？`)) { syncBack(); return false; }
   if (ui.draft) dropDraft();
   ui.editingId = null;
   syncBack();
@@ -1217,31 +1283,39 @@ function refreshDrawer() {
     field('評分（0–10）', num(p.key + 'Score', { min: 0, max: 10, step: 0.5 })),
     field('簡評', h('textarea', { rows: 2, class: 'autogrow', onchange: e => set(p.key + 'Note', e.target.value.trim()) }, it[p.key + 'Note'] || '')),
     field('心得', h('textarea', { rows: 5, class: 'autogrow review-input', placeholder: '想說的比較多寫這裡，可以寫很長；表格和卡片只顯示簡評', onchange: e => set(p.key + 'Review', e.target.value.trim()) }, it[p.key + 'Review'] || '')));
-  const hrs = hours(it);
+  const hrs = hoursOf(it);
+  const lookupBtn = GAME ? '🎮 Steam 帶入' : '🔍 自動查詢';
   const themeBox = themeEditor(it, d);
   const coverBox = h('div', { class: 'cover-edit' }, coverEl(it, 'poster big'),
     h('div', { class: 'cover-actions' },
-      draft ? null : h('button', { type: 'button', class: 'btn primary', onclick: () => openLookup(it.id) }, '🔍 自動查詢'),
+      draft ? null : h('button', { type: 'button', class: 'btn primary', onclick: () => openLookup(it.id) }, lookupBtn),
       h('button', { type: 'button', class: 'btn ghost sm', onclick: () => pickCoverFile(it.id) }, '上傳封面'),
       h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { const u = prompt('貼上圖片網址（https://…）'); if (u && safeHttpUrl(u.trim())) { set('cover', u.trim()); refreshDrawer(); } } }, '貼圖片網址'),
       it.cover ? h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { set('cover', ''); refreshDrawer(); } }, '移除封面') : null));
   const saveBtn = h('button', { type: 'button', class: 'btn primary', disabled: !(it.title || '').trim() || ui.draftSaving, onclick: saveDraft }, ui.draftSaving ? '儲存中…' : '儲存');
-  const titleRow = draft ? field('片名（必填）', h('div', { class: 'row draft-title' },
+  const titleRow = draft ? field(T.title + '（必填）', h('div', { class: 'row draft-title' },
     h('input', {
-      type: 'text', id: 'draftTitle', value: it.title || '', placeholder: '輸入片名', autocomplete: 'off',
+      type: 'text', id: 'draftTitle', value: it.title || '', placeholder: '輸入' + T.title, autocomplete: 'off',
       oninput: e => { putItem({ ...getItem(it.id), title: e.target.value }); saveBtn.disabled = !e.target.value.trim() || !!ui.draftSaving; },
       onkeydown: e => { if (e.key === 'Enter' && !e.isComposing && e.target.value.trim()) { e.preventDefault(); openLookup(it.id); } },
     }),
-    h('button', { type: 'button', class: 'btn', onclick: () => openLookup(it.id) }, '🔍 自動查詢'))) : null;
+    h('button', { type: 'button', class: 'btn', onclick: () => openLookup(it.id) }, lookupBtn))) : null;
   mountDrawer(d, it, ...[
-    draft ? h('div', { class: 'drawer-head' }, h('b', { class: 'draft-head' }, '新增作品'), h('button', { type: 'button', class: 'btn icon', onclick: closeDrawer, title: '關閉（Esc）' }, '✕')) :
+    draft ? h('div', { class: 'drawer-head' }, h('b', { class: 'draft-head' }, '新增' + T.thing), h('button', { type: 'button', class: 'btn icon', onclick: closeDrawer, title: '關閉（Esc）' }, '✕')) :
     h('div', { class: 'drawer-head' },
       h('input', { class: 'title-input', value: it.title || '', onchange: e => { set('title', e.target.value.trim()); } }),
       h('button', { class: 'btn icon', onclick: closeDrawer, title: '關閉（Esc）' }, '✕')),
     h('div', { class: 'drawer-body' },
       titleRow,
       coverBox,
-      h('div', { class: 'grid2' },
+      GAME ? h('div', { class: 'grid2' },
+        SELECT_KEYS.map(k => field(LIST_NAMES[k], select(k, opts(k)))),
+        field('遊玩時數', num('playHours', { min: 0, step: 0.1 })),
+        field('成就（已解鎖／全部）', h('div', { class: 'row ach-edit' }, num('achDone', { min: 0, step: 1, 'aria-label': '已解鎖成就數' }), '／', num('achTotal', { min: 0, step: 1, 'aria-label': '全部成就數' })), achView(it)),
+        field('開始日期', date('startDate')),
+        field('完成日期', date('endDate')),
+        field('發售日', h('input', { type: 'date', value: it.released || '', onchange: e => set('released', e.target.value) })),
+        field('開發商', text('developer'))) : h('div', { class: 'grid2' },
         field('狀態', select('status', opts('status'))),
         field('類別', select('category', opts('category'))),
         field('產地', select('origin', opts('origin'))),
@@ -1252,12 +1326,12 @@ function refreshDrawer() {
         field('單集分鐘', num('minutes', { min: 0, step: 1 }), h('small', { class: 'muted' }, hrs == null ? '' : `總需 ${hrs} 小時`)),
         field('觀看日期', date('startDate')),
         field('看完日期', date('endDate'))),
-      field('標籤', tagBox),
+      field(LIST_NAMES.tags, tagBox),
       h('div', { class: 'grid2 scores-sec' }, orderedPeople().map(scoreBlock)),
       h('div', { class: 'field themes-sec' }, h('span', { class: 'flabel' }, '🎵 主題曲'), themeBox),
       field('備註', h('textarea', { rows: 3, class: 'autogrow', onchange: e => set('notes', e.target.value.trim()) }, it.notes || '')),
       draft ? null : h('div', { class: 'drawer-foot' },
-        h('span', { class: 'muted' }, it.tmdb ? `TMDB ${it.tmdb}` : it.anilist ? `AniList ${it.anilist}` : '', it.updatedAt ? ` · 更新 ${new Date(it.updatedAt).toLocaleString('zh-TW')}` : ''),
+        h('span', { class: 'muted' }, it.steam ? steamLink(it) : it.tmdb ? `TMDB ${it.tmdb}` : it.anilist ? `AniList ${it.anilist}` : '', it.updatedAt ? ` · 更新 ${new Date(it.updatedAt).toLocaleString('zh-TW')}` : ''),
         h('button', { class: 'btn danger sm', onclick: () => { if (confirm(`刪除「${it.title}」？`)) { store.remove(it.id); closeDrawer(); render(); toast('已刪除'); } } }, '刪除'))),
     draft ? h('div', { class: 'draft-foot' }, h('button', { type: 'button', class: 'btn ghost', onclick: closeDrawer }, '取消'), saveBtn) : null].filter(Boolean));
   requestAnimationFrame(() => d.querySelectorAll('textarea.autogrow').forEach(autoGrow));
@@ -1280,7 +1354,7 @@ const quoteRO = 'ResizeObserver' in window ? new ResizeObserver(entries => {
   for (const [q, c] of todo) q.classList.toggle('clamped', c);
 }) : null;
 // 有寫長篇心得的標記（點開作品看全文）
-const reviewMark = () => h('span', { class: 'review-mark', title: '有寫心得，打開作品看全文' }, ' 📖 心得');
+const reviewMark = () => h('span', { class: 'review-mark', title: '有寫心得，打開看全文' }, ' 📖 心得');
 
 function quoteEl(lead, text, extra) {
   const span = h('span', {}, text, extra || null);
@@ -1297,18 +1371,21 @@ function quoteEl(lead, text, extra) {
 
 // 唯讀檢視（訪客）
 function viewDrawer(it, d) {
-  const hrs = hours(it);
-  const info = [
+  const hrs = hoursOf(it);
+  const info = (GAME ? [
+    ['遊玩時數', hrs == null ? '' : hrs + ' 小時'], ['成就', achText(it)], ['開始日期', it.startDate], ['完成日期', it.endDate],
+    ['發售日', it.released], ['開發商', it.developer], ['商店', it.steam ? steamLink(it) : ''],
+  ] : [
     ['季度', it.season], ['首播日', it.premiere], ['集數', isNum(it.episodes) ? it.episodes + ' 集' : ''],
     ['總時數', hrs == null ? '' : hrs + ' 小時'], ['觀看日期', it.startDate], ['看完日期', it.endDate],
-  ].filter(([, v]) => v);
+  ]).filter(([, v]) => v);
   mountDrawer(d, it,
     h('div', { class: 'drawer-head' }, h('div', { class: 'title-input view-title' }, it.title || '（未命名）'),
       h('button', { class: 'btn icon', onclick: closeDrawer, title: '關閉（Esc）' }, '✕')),
     h('div', { class: 'drawer-body' },
       h('div', { class: 'cover-edit' }, coverEl(it, 'poster big'),
         h('div', { class: 'view-side' },
-          h('div', { class: 'meta' }, ['status', 'category', 'origin', 'popularity'].map(k => optPill(k, it[k]))),
+          h('div', { class: 'meta' }, SELECT_KEYS.map(k => optPill(k, it[k]))),
           (it.tags || []).length ? h('div', { class: 'tags' }, it.tags.map(t => optPill('tags', t))) : null,
           h('dl', { class: 'view-info' }, info.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])))),
       h('div', { class: 'grid2 scores-sec' }, people().map(p => h('div', { class: 'person' },
@@ -1649,7 +1726,7 @@ const officialChannel = ch => / - Topic$/.test(ch) || /vevo$/i.test(ch) || /offi
 function openThemeSearch(id) {
   const it = getItem(id);
   const key = LS.get('ytKey', '');
-  const isMovie = MOVIE_CATS.includes(it.category);
+  const isMovie = GAME || MOVIE_CATS.includes(it.category);
   const presets = isMovie ? ['soundtrack', 'main theme', 'OST', 'theme song'] : ['opening', 'ending', 'theme song', 'insert song', 'OST'];
   const kindWord = k => ({ 片頭曲: 'opening', 片尾曲: 'ending', 主題曲: isMovie ? 'soundtrack' : 'theme song', 插曲: 'insert song' }[k]);
   const zhTitle = String(it.title || '').replace(/\s*[-－]?\s*(S\d+|第.+季)$/i, '').trim() || it.title;
@@ -1665,6 +1742,7 @@ function openThemeSearch(id) {
   const titleNote = h('p', { class: 'muted small' });
   const drawTitle = msg => {
     if (msg) return put(titleNote, msg);
+    if (!en && GAME) return put(titleNote);
     if (!en) return put(titleNote, '查不到英文片名，先用中文片名', LS.get('tmdbKey', '') ? '' : '（電影、劇要在 ⚙ 設定填 TMDB 金鑰才查得到）');
     put(titleNote, useEn ? `英文片名：${en.title}${en.sure ? '' : '（依片名比對，可能對錯作品）'}　` : `用中文片名：${zhTitle}　`,
       h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { useEn = !useEn; const untouched = q.value === `${base} ${suffix}`; base = useEn ? en.title : zhTitle; if (untouched) setQ(suffix); drawTitle(); if (key) go(); } }, useEn ? '改用中文' : '改用英文'));
@@ -1741,7 +1819,7 @@ function openThemeSearch(id) {
     h('div', { class: 'row' }, paste, h('button', { class: 'btn ghost', onclick: () => { const u = paste.value.trim(); if (!mediaOf(u)) return toast('看起來不是 YouTube 或 Spotify 單曲網址'); add(u, '', ''); } }, '加入'))));
   q.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
   if (en) { if (key) go(); return; }
-  lookup.englishTitle(it, LS.get('tmdbKey', '')).then(r => {
+  (GAME ? Promise.resolve({ title: it.nameEn, sure: true }) : lookup.englishTitle(it, LS.get('tmdbKey', ''))).then(r => {
     if (r.title && r.title !== it.title) {
       en = r; if (!isDraft(id)) { enTitleCache[id] = r; LS.set('enTitles', enTitleCache); }
       // 使用者還沒改過關鍵字才換成英文
@@ -1818,7 +1896,66 @@ function pickCoverFile(id) {
 // ---------------- 自動查詢 ----------------
 const FIELD_LABEL = { cover: '封面', category: '類別', origin: '產地', popularity: '熱度', season: '季度', premiere: '首播日', episodes: '集數', minutes: '單集分鐘', tags: '標籤', title: '名稱（改成查到的中文名）' };
 
+// 遊戲：貼 Steam 商店網址，帶入封面、英文名稱與商店連結（Steam 不允許網頁直接讀取其他資料）
+const steamLink = it => h('a', { href: `https://store.steampowered.com/app/${Number(it.steam)}/`, target: '_blank', rel: 'noopener' }, 'Steam 商店頁 ↗');
+function parseSteam(v) {
+  const m = String(v || '').trim().match(/^(?:https?:\/\/(?:store\.steampowered|steamcommunity)\.com\/app\/)?(\d{1,9})(?:\/([^/?#]*))?(?:[/?#].*)?$/i);
+  if (!m) return null;
+  let slug = m[2] || ''; try { slug = decodeURIComponent(slug); } catch { /* 用原字串 */ }
+  return { appid: Number(m[1]), name: slug.replace(/_+/g, ' ').trim() };
+}
+const loadable = url => new Promise(res => { const i = new Image(); i.onload = () => res(true); i.onerror = () => res(false); i.referrerPolicy = 'no-referrer'; i.src = url; });
+async function steamCover(appid) {
+  for (const host of ['cdn.cloudflare.steamstatic.com', 'shared.akamai.steamstatic.com/store_item_assets']) {
+    const url = `https://${host}/steam/apps/${appid}/library_600x900.jpg`;
+    if (await loadable(url)) return url;
+  }
+  return null;
+}
+function openSteam(id) {
+  const it = getItem(id);
+  const url = h('input', { type: 'text', value: it.steam ? `https://store.steampowered.com/app/${it.steam}/` : '', placeholder: 'https://store.steampowered.com/app/1245620/ELDEN_RING/', 'aria-label': 'Steam 商店網址' });
+  const out = h('div', {});
+  let run = 0;
+  const check = async () => {
+    const mine = ++run, info = parseSteam(url.value);
+    if (!url.value.trim()) return put(out);
+    if (!info) return put(out, h('div', { class: 'note-box err' }, '看起來不是 Steam 商店網址。'));
+    put(out, h('p', { class: 'muted' }, '讀取封面中…'));
+    const cover = await steamCover(info.appid);
+    if (mine !== run) return;
+    const cur = getItem(id); if (!cur) return;
+    const dup = store.items.find(x => x.id !== id && x.steam === info.appid);
+    const box = (on, label) => ({ cb: h('input', { type: 'checkbox', checked: on }), label });
+    const f = {
+      title: info.name && info.name !== cur.title ? box(!(cur.title || '').trim(), `名稱：${info.name}`) : null,
+      cover: cover ? box(!cur.cover, '封面') : null,
+    };
+    put(out,
+      dup ? h('div', { class: 'note-box err' }, `「${dup.title}」已經用了這個 Steam 編號。`) : null,
+      h('div', { class: 'steam-pv' }, cover ? h('img', { src: cover, alt: '', referrerpolicy: 'no-referrer' }) : h('p', { class: 'muted' }, '找不到直式封面，可以之後自己上傳。'),
+        h('div', { class: 'col' }, h('b', {}, info.name || `Steam 編號 ${info.appid}`), Object.values(f).filter(Boolean).map(x => h('label', { class: 'blind-opt' }, x.cb, ' ' + x.label)), h('p', { class: 'muted small' }, 'Steam 編號會一起記下來，平台空白時設為 Steam。'))),
+      h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn primary', onclick: () => {
+        const next = { ...getItem(id), steam: info.appid };
+        if (info.name) next.nameEn = info.name; else if (next.steam !== it.steam) delete next.nameEn;
+        if (!next.platform && opts('platform').includes('Steam')) next.platform = 'Steam';
+        if (f.title && f.title.cb.checked) next.title = info.name;
+        if (f.cover && f.cover.cb.checked) next.cover = cover;
+        putItem(next); closeModal(); refreshDrawer();
+        if (isDraft(id)) return toast('已填入，確認後按「儲存」');
+        render(); toast('已寫入'); localizeCover(id);
+      } }, '帶入')));
+  };
+  const find = () => window.open('https://store.steampowered.com/search/?term=' + encodeURIComponent((getItem(id).title || '').trim()), '_blank', 'noopener');
+  url.addEventListener('input', debounce(check, 350));
+  openModal('從 Steam 帶入', h('div', { class: 'lookup' },
+    h('p', {}, '貼上遊戲的 Steam 商店網址，會帶入封面和名稱。'),
+    h('div', { class: 'row steam-url' }, url, h('button', { type: 'button', class: 'btn ghost', onclick: find }, '到 Steam 搜尋 ↗')), out));
+  url.focus(); check();
+}
+
 function openLookup(id) {
+  if (GAME) return openSteam(id);
   const it = getItem(id);
   const draft = isDraft(id);
   const tmdbKey = LS.get('tmdbKey', '');
@@ -1964,7 +2101,6 @@ function colorSelect(value, onchange) {
 
 function openSettings() {
   if (!store) return openSetup();
-  const s = store.settings;
   // 編輯中的暫存，按「儲存設定」才寫回
   const draft = {
     tmdbKey: LS.get('tmdbKey', ''),
@@ -2030,7 +2166,7 @@ function openSettings() {
     return h('details', { class: 'opt-group' }, h('summary', {}, LIST_NAMES[k], h('span', { class: 'muted' }, ` （${draft.lists[k].length}）`)), box);
   });
 
-  const siteTitle = h('input', { type: 'text', value: s.siteTitle || 'Our Media List', maxlength: 40 });
+  const siteTitle = h('input', { type: 'text', value: common().siteTitle || 'Our Media List', maxlength: 40 });
   const ytKey = h('input', { type: 'password', value: LS.get('ytKey', ''), placeholder: 'YouTube Data API v3 金鑰', autocomplete: 'off' });
   const autoplay = h('input', { type: 'checkbox', checked: LS.get('autoplay', true) });
   const ytPremium = h('input', { type: 'checkbox', checked: LS.get('ytPremium', false) });
@@ -2044,23 +2180,25 @@ function openSettings() {
       optionColors[k] = Object.fromEntries(list.map(o => [o.name, o.color]));
     }
     const people = Object.fromEntries(PERSON_KEYS.map(k => [k, { name: draft.people[k].name, avatar: draft.people[k].avatar || '' }]));
-    LS.set('tmdbKey', tmdb.value.trim());
+    if (!GAME) LS.set('tmdbKey', tmdb.value.trim());
     LS.set('ytKey', ytKey.value.trim());
     LS.set('autoplay', autoplay.checked);
     LS.set('ytPremium', ytPremium.checked);
-    store.setSettings({ siteTitle: siteTitle.value.trim() || 'Our Media List', tmdbKey: undefined, options, optionColors, people, tiers: draft.tiers.map(({ label, desc, min, color }) => ({ label, desc, min, color })) });
+    if (GAME) store.setSettings({ options, optionColors });
+    else store.setSettings({ siteTitle: siteTitle.value.trim() || 'Our Media List', tmdbKey: undefined, options, optionColors, people, tiers: draft.tiers.map(({ label, desc, min, color }) => ({ label, desc, min, color })) });
     closeModal(); render(); if (ui.editingId) refreshDrawer(); toast('設定已儲存');
   };
 
   openModal('設定', h('div', { class: 'settings' },
     h('h4', {}, '外觀'), themeSettings(),
-    h('h4', {}, '網站名稱'), siteTitle,
-    h('h4', {}, '我們'), peopleBox,
-    h('h4', {}, 'Tier 分級'), h('p', { class: 'muted' }, '評分 ≥ 最低分就歸到那一級，由高到低判斷。'), tierBox,
-    h('h4', {}, '選項與顏色'), h('p', { class: 'muted' }, '點開各類別修改名稱、顏色、順序。改名不會自動更新已填的作品。'), listBoxes,
-    h('h4', {}, '自動查詢'),
+    GAME ? h('p', { class: 'muted' }, '網站名稱、頭像、Tier 分級和影視頁共用，請到影視頁的設定修改。') : [
+      h('h4', {}, '網站名稱'), siteTitle,
+      h('h4', {}, '我們'), peopleBox,
+      h('h4', {}, 'Tier 分級'), h('p', { class: 'muted' }, '評分 ≥ 最低分就歸到那一級，由高到低判斷。'), tierBox],
+    h('h4', {}, '選項與顏色'), h('p', { class: 'muted' }, '點開各類別修改名稱、顏色、順序。改名不會自動更新已填的資料。'), listBoxes,
+    GAME ? null : [h('h4', {}, '自動查詢'),
     h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'TMDB 金鑰（只存在這台裝置；資料 repo 是公開的，金鑰不放那裡）'), tmdb),
-    h('p', { class: 'muted' }, '到 themoviedb.org 註冊 → Settings → API 申請。沒填也能查動畫（AniList）。'),
+    h('p', { class: 'muted' }, '到 themoviedb.org 註冊 → Settings → API 申請。沒填也能查動畫（AniList）。')],
     h('h4', {}, '主題曲'),
     h('label', { class: 'blind-opt' }, autoplay, ' 打開作品時自動播放主題曲（只存在這台裝置；手機瀏覽器可能會擋，要自己按播放；Spotify 的歌一律要自己按）'),
     h('label', { class: 'blind-opt' }, ytPremium, ' 我有 YouTube Premium（只存在這台裝置；這個瀏覽器要登入 YouTube，播放主題曲就不會有廣告）'),
@@ -2072,13 +2210,13 @@ function openSettings() {
       h('button', { class: 'btn ghost sm', onclick: exportJSON }, '下載備份（JSON）'),
       h('button', { class: 'btn ghost sm', onclick: () => openSetup() }, '更換 token / repo'),
       h('button', { class: 'btn ghost sm', onclick: async () => { if ('caches' in window) await caches.delete('ml-covers-v1'); location.reload(); } }, '清除圖片快取')),
-    h('p', { class: 'muted' }, `資料 repo：${store.repo}　共 ${store.items.length} 部　Token 到期日：${cfg.expires || '未填'}`),
+    h('p', { class: 'muted' }, `資料 repo：${store.repo}　共 ${store.items.length} ${T.unit}　Token 到期日：${cfg.expires || '未填'}`),
     h('p', { class: 'muted' }, `網頁版本 v${APP_VERSION}　`, h('a', { href: 'https://github.com/alex86106pig/media-list/blob/main/CHANGELOG.md', target: '_blank', rel: 'noopener' }, '更新紀錄'))));
 }
 
 function exportJSON() {
   const blob = new Blob([JSON.stringify(store.data, null, 1)], { type: 'application/json' });
-  const a = h('a', { href: URL.createObjectURL(blob), download: `media-list-${todayISO()}.json` });
+  const a = h('a', { href: URL.createObjectURL(blob), download: `${GAME ? 'game' : 'media'}-list-${todayISO()}.json` });
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 

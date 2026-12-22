@@ -1,4 +1,4 @@
-// 資料儲存：GitHub repo 的 media.json（Contents API）
+// 資料儲存：GitHub repo 的 media.json（影視）、games.json（遊戲）（Contents API）
 // - mode 'public'：沒有 token 的訪客，唯讀，讀公開 repo
 // - 每次儲存 = 一次 commit，衝突時（對方也剛存過）自動拉最新版合併後重試
 // - 合併以「單筆作品」為單位：本機改過的那幾筆蓋掉遠端，其他以遠端為準
@@ -6,11 +6,12 @@ import { utf8ToB64, b64ToUtf8, b64encodeBytes } from './util.js';
 
 const API = 'https://api.github.com';
 const RAW = 'https://raw.githubusercontent.com';
-const DATA_PATH = 'media.json';
-const CACHE_KEY = 'ml.cache.v1';
 
 export class Store {
-  constructor({ token, repo, mode = 'github', localBase = 'data/', branch = '' }) {
+  constructor({ token, repo, mode = 'github', localBase = 'data/', branch = '', path = 'media.json', cacheKey = 'ml.cache.v1', optional = false }) {
+    this.path = path;          // 資料檔
+    this.cacheKey = cacheKey;
+    this.optional = optional;  // true：檔案還不存在時當成空清單，第一次儲存時建立
     this.token = token;
     this.repo = repo;          // "owner/name"
     this.mode = mode;          // 'github' | 'public'（唯讀訪客） | 'local'（本機測試用，不寫回）
@@ -55,7 +56,7 @@ export class Store {
   // ---- 讀取 ----
   loadCache() {
     try {
-      const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+      const c = JSON.parse(localStorage.getItem(this.cacheKey) || 'null');
       if (c && c.repo === this.repo && c.data) {
         this.data = normalize(c.data); this.sha = c.sha;
         // 上次沒存成功的修改（例如 token 過期）也一起還原，之後載入時會合併、補存
@@ -68,29 +69,37 @@ export class Store {
   }
 
   saveCache() {
-    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ repo: this.repo, sha: this.sha, data: this.data, changed: [...this.changed], settingsChanged: this.settingsChanged })); } catch { /* 容量滿就算了 */ }
+    try { localStorage.setItem(this.cacheKey, JSON.stringify({ repo: this.repo, sha: this.sha, data: this.data, changed: [...this.changed], settingsChanged: this.settingsChanged })); } catch { /* 容量滿就算了 */ }
   }
 
   async fetchRemote() {
+    try { return await this.fetchFile(); } catch (e) {
+      if (this.optional && e.status === 404) return { data: normalize({}), sha: null };
+      throw e;
+    }
+  }
+
+  async fetchFile() {
     if (this.mode === 'local') {
-      const r = await fetch(`${this.localBase}${DATA_PATH}`, { cache: 'no-store' });
+      const r = await fetch(`${this.localBase}${this.path}`, { cache: 'no-store' });
+      if (!r.ok) { const err = new Error(`本機檔案 ${r.status}`); err.status = r.status; throw err; }
       return { data: normalize(await r.json()), sha: 'local' };
     }
     if (this.mode === 'public') {
       // 先走 API（即時）；訪客每小時 60 次的額度用完就改讀 raw（CDN，最多晚幾分鐘）
       try {
-        const res = await this.api(`contents/${DATA_PATH}`, { headers: { Accept: 'application/vnd.github.raw' } });
+        const res = await this.api(`contents/${this.path}`, { headers: { Accept: 'application/vnd.github.raw' } });
         const text = await res.text();
         return { data: normalize(JSON.parse(text)), sha: res.headers.get('etag') || String(text.length) + text.slice(-40) };
       } catch (e) {
         if (e.status === 404) throw e;
-        const r = await fetch(`${RAW}/${this.repo}/HEAD/${DATA_PATH}`, { cache: 'no-store' });
+        const r = await fetch(`${RAW}/${this.repo}/HEAD/${this.path}`, { cache: 'no-store' });
         if (!r.ok) { const err = new Error(`GitHub ${r.status}`); err.status = r.status; throw err; }
         const text = await r.text();
         return { data: normalize(JSON.parse(text)), sha: String(text.length) + text.slice(-40) };
       }
     }
-    const meta = await (await this.api(`contents/${DATA_PATH}${this.branch ? '?ref=' + this.branch : ''}`)).json();
+    const meta = await (await this.api(`contents/${this.path}${this.branch ? '?ref=' + this.branch : ''}`)).json();
     let text;
     if (meta.content && meta.encoding === 'base64') text = b64ToUtf8(meta.content);
     else {
@@ -196,10 +205,10 @@ export class Store {
       for (let attempt = 0; attempt < 4; attempt++) {
         try {
           const body = JSON.stringify(this.data, null, 1);
-          const res = await this.api(`contents/${DATA_PATH}`, {
+          const res = await this.api(`contents/${this.path}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message: msg, content: utf8ToB64(body), sha: this.sha, ...(this.branch && { branch: this.branch }) }),
+            body: JSON.stringify({ message: msg, content: utf8ToB64(body), ...(this.sha && { sha: this.sha }), ...(this.branch && { branch: this.branch }) }),
           });
           const j = await res.json();
           this.sha = j.content.sha;

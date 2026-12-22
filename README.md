@@ -1,6 +1,6 @@
 # Our Media List
 
-個人影視追劇清單。純前端網頁，資料存在另一個公開 GitHub repo（`media-list-data`）的 `media.json`。
+個人影視追劇與遊戲清單。純前端網頁，資料存在另一個公開 GitHub repo（`media-list-data`）：影視在 `media.json`，遊戲在 `games.json`。
 
 **網址：https://alex86106pig.github.io/media-list/**
 
@@ -17,6 +17,7 @@
 - 分數以圓環＋Tier 顯示；Tier 門檻、選項顏色、網站名稱、頭像都可在設定修改
 - 防偷看：自己還沒評分的作品先隱藏對方的評分與簡評
 - 主題曲：YouTube 或 Spotify 嵌入播放，可設定起播秒數、打開作品自動播放（Spotify 要自己按播放；登入 Spotify 才能聽整首）
+- 遊戲頁（網址加 `?games`）：時數、成就進度、評分；貼 Steam 商店網址可帶入封面和名稱
 - 手機版：篩選收合、卡片列表、評分在編輯面板上方
 - 可安裝到手機主畫面（Chrome 選單 →「安裝應用程式」；iPhone Safari：分享 →「加入主畫面」）
 
@@ -37,7 +38,7 @@ Token 和 TMDB 金鑰只存在該瀏覽器的 localStorage（依網址分開）�
 python -m http.server 5173
 ```
 
-開 `http://localhost:5173/?local`，會讀 `data/media.json`（不納入版控）且不寫回 GitHub。加 `&readonly` 可看訪客畫面。
+開 `http://localhost:5173/?local`，會讀 `data/media.json`（不納入版控）且不寫回 GitHub。加 `&readonly` 可看訪客畫面；遊戲頁是 `?games&local`，讀 `data/games.json`（沒有這個檔就是空清單）。
 
 ## 檔案
 

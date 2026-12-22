@@ -612,3 +612,18 @@ main, .table-wrap, .drawer-body, .modal-body { overscroll-behavior-y: contain; }
 .appearance { display: flex; flex-direction: column; gap: 10px; }
 .appearance p { margin: 0; }
 .appearance .row.end { margin-top: 8px; }
+
+/* ---------- 影視／遊戲切換、遊戲欄位 ---------- */
+.me-btn[hidden] { display: none; }
+.sections .tab { text-decoration: none; white-space: nowrap; }
+.ach { position: relative; display: inline-block; font-size: 12px; white-space: nowrap; padding-bottom: 5px; font-variant-numeric: tabular-nums; }
+.ach i { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 2px; background: linear-gradient(var(--accent), var(--accent)) 0 / var(--p) 100% no-repeat, var(--line); }
+.ach.full i { background: #e2a336; }
+.ach-edit { flex-wrap: nowrap; }
+.ach-edit input { flex: 1; width: 0; }
+.steam-url input { flex: 1; min-width: 200px; }
+.steam-pv { display: flex; gap: 14px; align-items: flex-start; margin: 12px 0; }
+.steam-pv img { width: 120px; border-radius: 8px; }
+@media (max-width: 760px) { .sections { order: 2; } .sections .tab { padding: 5px 9px; } }
+/* 遊戲頁只有一個人評分，卡片不重複放頭像 */
+.games .score .avatar, .games .quote > .avatar, .games .stats .avatar { display: none; }
