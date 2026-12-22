@@ -7,7 +7,7 @@ const params = new URLSearchParams(location.search);
 // 兩個頁面共用同一套程式：影視（預設）、遊戲（網址加 ?games）。資料檔、欄位、選項各自獨立
 const GAME = params.has('games');
 const T = GAME
-  ? { unit: '款', thing: '遊戲', title: '遊戲名稱', end: '完成日期', done: '完成', hours: '遊玩時數' }
+  ? { unit: '款', thing: '遊戲', title: '遊戲名稱', end: '最近一次遊玩', done: '最近', hours: '遊玩時數' }
   : { unit: '部', thing: '作品', title: '片名', end: '看完日期', done: '看完', hours: '總時數' };
 
 // ---------------- 預設選項（影視沿用 Notion） ----------------
@@ -45,8 +45,8 @@ const COLUMNS = GAME ? [
   { key: 'hours', label: '遊玩時數', w: 86, num: true },
   { key: 'ach', label: '成就', w: 130, num: true },
   { key: 'xuNote', label: '簡評', w: 260 },
-  { key: 'startDate', label: '開始日期', w: 100 },
-  { key: 'endDate', label: '完成日期', w: 100 },
+  { key: 'startDate', label: '第一次遊玩', w: 110 },
+  { key: 'endDate', label: '最近一次遊玩', w: 120 },
   { key: 'released', label: '發售日', w: 100 },
   { key: 'developer', label: '開發商', w: 140 },
   { key: 'notes', label: '備註', w: 200 },
@@ -78,7 +78,7 @@ const DEFAULT_HIDDEN = GAME ? ['notes', 'xuTier', 'developer'] : ['minutes', 'no
 // 卡片型檢視（看板、封面牆、回憶錄）可選的欄位
 const CARD_FIELDS = GAME ? [
   { key: 'status', label: '狀態' }, { key: 'platform', label: '平台' }, { key: 'hours', label: '遊玩時數' }, { key: 'ach', label: '成就' },
-  { key: 'released', label: '發售日' }, { key: 'developer', label: '開發商' }, { key: 'startDate', label: '開始日期' }, { key: 'endDate', label: '完成日期' },
+  { key: 'released', label: '發售日' }, { key: 'developer', label: '開發商' }, { key: 'startDate', label: '第一次遊玩' }, { key: 'endDate', label: '最近一次遊玩' },
   { key: 'tags', label: '類型' }, { key: 'xuScore', label: '評分' }, { key: 'xuNote', label: '簡評' }, { key: 'notes', label: '備註' },
 ] : [
   { key: 'status', label: '狀態' }, { key: 'category', label: '類別' }, { key: 'origin', label: '產地' },
@@ -235,6 +235,9 @@ const steamOf = it => (GAME && it.steam && !it.steamOff && steam.games && steam.
 // 沒有自己的封面時，直接用 Steam 的
 const coverEl = (it, cls) => coverBase(!it.cover && GAME && steam.games?.[it.steam]?.cover ? { ...it, cover: steam.games[it.steam].cover } : it, cls);
 const hoursOf = it => { if (!GAME) return hours(it); const m = steamOf(it).min; return isNum(m) ? Math.round(m / 6) / 10 : isNum(it.playHours) ? it.playHours : null; };
+// 影視是觀看／看完日期；遊戲是第一次／最近一次遊玩，有 Steam 的就用 Steam 的
+const startOf = it => steamOf(it).first || it.startDate;
+const endOf = it => steamOf(it).last || it.endDate;
 const achOf = it => steamOf(it).ach || [it.achDone || 0, it.achTotal];
 const achPct = it => { const [d, n] = achOf(it); return isNum(n) && n > 0 ? Math.min(100, Math.floor(d / n * 100)) : null; };
 const achText = it => achPct(it) == null ? '' : `${achOf(it)[0]}/${achOf(it)[1]}（${achPct(it)}%）`;
@@ -625,6 +628,8 @@ function sortVal(it, key) {
   switch (key) {
     case 'hours': return hoursOf(it) ?? null;
     case 'ach': return achPct(it);
+    case 'startDate': return startOf(it) || null;
+    case 'endDate': return endOf(it) || null;
     case 'premiere': return premiereKey(it.premiere) || null;
     case 'status': return opts('status').indexOf(it.status);
     case 'xuTier': return isNum(it.xuScore) ? it.xuScore : null;
@@ -847,8 +852,8 @@ function cardBody(it, keys) {
       case 'season': case 'premiere': case 'developer': case 'released': if (it[k]) meta.push(h('span', { class: 'meta-t' }, it[k])); break;
       case 'episodes': if (isNum(it.episodes)) meta.push(h('span', { class: 'meta-t' }, it.episodes + ' 集')); break;
       case 'hours': { const v = hoursOf(it); if (v != null) meta.push(h('span', { class: 'meta-t' }, v + ' 小時')); break; }
-      case 'startDate': if (it.startDate) meta.push(h('span', { class: 'meta-t' }, '開始 ' + it.startDate)); break;
-      case 'endDate': if (it.endDate) meta.push(h('span', { class: 'meta-t' }, T.done + ' ' + it.endDate)); break;
+      case 'startDate': if (startOf(it)) meta.push(h('span', { class: 'meta-t' }, (GAME ? '第一次 ' : '開始 ') + startOf(it))); break;
+      case 'endDate': if (endOf(it)) meta.push(h('span', { class: 'meta-t' }, T.done + ' ' + endOf(it))); break;
       case 'tags': if (it.tags && it.tags.length) tags = h('div', { class: 'tags' }, it.tags.map(t => optPill('tags', t))); break;
       case 'xuScore': case 'zhuScore': {
         if (!isNum(it[k])) break;
@@ -987,7 +992,9 @@ function tableRow(it, cols, tpl, top) {
         onchange: e => { e.stopPropagation(); applyStatus(it, e.target.value); },
       }, h('option', { value: '' }, '—'), opts('status').map(s => h('option', { value: s }, s)), it.status && !opts('status').includes(it.status) ? h('option', { value: it.status }, it.status) : null);
       case 'category': case 'origin': case 'popularity': case 'platform': return optPill(c.key, it[c.key]) || '';
-      case 'ach': return achView(it) || '';
+      case 'ach': return achView(it) || (steamOf(it).noAch ? h('span', { class: 'muted small' }, '沒有成就') : '');
+      case 'startDate': return startOf(it) || '';
+      case 'endDate': return endOf(it) || '';
       case 'tags': return h('span', { class: 'tags' }, (it.tags || []).map(t => optPill('tags', t)));
       case 'hours': { const v = hoursOf(it); return v == null ? '' : v + ' h'; }
       case 'xuScore': case 'zhuScore': case 'xuTier': case 'zhuTier': {
@@ -1250,11 +1257,11 @@ function renderTier() {
 
 // ----- 回憶錄（時間軸） -----
 function renderTimeline() {
-  const list = filtered().filter(it => it.endDate).sort((a, b) => b.endDate.localeCompare(a.endDate));
+  const list = filtered().filter(endOf).sort((a, b) => endOf(b).localeCompare(endOf(a)));
   const keys = cardFields('timeline');
   const byYear = new Map();
   for (const it of list) {
-    const y = it.endDate.slice(0, 4);
+    const y = endOf(it).slice(0, 4);
     if (!byYear.has(y)) byYear.set(y, []);
     byYear.get(y).push(it);
   }
@@ -1262,7 +1269,7 @@ function renderTimeline() {
   const years = [...byYear].map(([y, items]) => {
     const hrs = items.reduce((a, it) => a + (hoursOf(it) || 0), 0);
     const months = new Map();
-    for (const it of items) { const m = it.endDate.slice(0, 7); if (!months.has(m)) months.set(m, []); months.get(m).push(it); }
+    for (const it of items) { const m = endOf(it).slice(0, 7); if (!months.has(m)) months.set(m, []); months.get(m).push(it); }
     return h('section', { class: 'year' },
       h('div', { class: 'year-head' }, h('h2', {}, y),
         h('div', { class: 'stats' },
@@ -1279,18 +1286,18 @@ function renderTimeline() {
           coverEl(it, 'poster'),
           h('div', { class: 'mem-meta' },
             h('div', { class: 'gtitle' }, it.title, musicMark(it)),
-            h('div', { class: 'gsub' }, it.endDate.slice(5).replace('-', '/'), it.startDate && it.startDate !== it.endDate ? `（${it.startDate.slice(5).replace('-', '/')} 開始）` : ''),
+            h('div', { class: 'gsub' }, endOf(it).slice(5).replace('-', '/'), !startOf(it) || startOf(it) === endOf(it) ? '' : GAME ? `（第一次 ${startOf(it).replaceAll('-', '/')}）` : `（${it.startDate.slice(5).replace('-', '/')} 開始）`),
             cardBody(it, keys))))))));
   });
-  return h('div', { class: 'timeline-view' }, h('div', { class: 'view-toolbar flush' }, fieldsBtn('timeline'), cardBgBtn()), years.length ? years : h('div', { class: 'empty' }, `還沒有填「${T.end}」的${T.thing}`));
+  return h('div', { class: 'timeline-view' }, h('div', { class: 'view-toolbar flush' }, fieldsBtn('timeline'), cardBgBtn()), years.length ? years : h('div', { class: 'empty' }, GAME ? '還沒有「最近一次遊玩」的日期。Steam 遊戲可以在 ⚙ 設定打開「遊玩日期」自動抓。' : `還沒有填「${T.end}」的${T.thing}`));
 }
 
 // ---------------- 新增 / 狀態變更 ----------------
 function applyStatus(it, status) {
   if (READONLY) return;
   const next = { ...it, status };
-  if (isDone(status) && !next.endDate) next.endDate = todayISO();
-  if (status === aliasOf('status', DOING) && !next.startDate) next.startDate = todayISO();
+  if (!GAME && isDone(status) && !next.endDate) next.endDate = todayISO();
+  if (status === aliasOf('status', DOING) && !startOf(next) && !(GAME && next.steam)) next.startDate = todayISO();
   putItem(next);
   if (!isDraft(it.id)) renderMain();
   if (ui.editingId === it.id) refreshDrawer();
@@ -1416,8 +1423,8 @@ function refreshDrawer() {
   const lookupBtn = GAME ? '🎮 Steam 帶入' : '🔍 自動查詢';
   const themeBox = themeEditor(it, d);
   const optLabel = k => [LIST_NAMES[k], h('button', { type: 'button', class: 'opt-pen', title: `新增、修改、刪除${LIST_NAMES[k]}`, 'aria-label': `編輯${LIST_NAMES[k]}選項`, onclick: e => { e.preventDefault(); openOptions(k); } }, '✎')];
-  const fromSteam = v => h('div', { class: 'from-steam' }, v, h('span', { class: 'muted small' }, 'Steam 自動更新'),
-    h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { const [d2, n] = achOf(it); putItem({ ...getItem(it.id), steamOff: true, playHours: hoursOf(it), ...(isNum(n) && { achDone: d2, achTotal: n }) }); refreshDrawer(); renderMain(); } }, '改成手動'));
+  const fromSteam = (v, btn = true) => h('div', { class: 'from-steam' }, v, h('span', { class: 'muted small' }, 'Steam 自動更新'),
+    !btn ? null : h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { const [d2, n] = achOf(it); putItem({ ...getItem(it.id), steamOff: true, playHours: hoursOf(it), ...(startOf(it) && { startDate: startOf(it) }), ...(endOf(it) && { endDate: endOf(it) }), ...(isNum(n) && { achDone: d2, achTotal: n }) }); refreshDrawer(); renderMain(); } }, '改成手動'));
   const coverBox = h('div', { class: 'cover-edit' }, coverEl(it, 'poster big'),
     h('div', { class: 'cover-actions' },
       draft ? null : h('button', { type: 'button', class: 'btn primary', onclick: () => openLookup(it.id) }, lookupBtn),
@@ -1443,9 +1450,9 @@ function refreshDrawer() {
       GAME ? h('div', { class: 'grid2' },
         SELECT_KEYS.map(k => field(optLabel(k), select(k, opts(k)))),
         isNum(steamOf(it).min) ? field('遊玩時數', fromSteam(hoursOf(it) + ' 小時')) : field('遊玩時數', num('playHours', { min: 0, step: 0.1 })),
-        steamOf(it).ach ? field('成就', fromSteam(achView(it))) : field('成就（已解鎖／全部）', h('div', { class: 'row ach-edit' }, num('achDone', { min: 0, step: 1, 'aria-label': '已解鎖成就數' }), '／', num('achTotal', { min: 0, step: 1, 'aria-label': '全部成就數' })), achView(it)),
-        field('開始日期', date('startDate')),
-        field('完成日期', date('endDate')),
+        steamOf(it).ach ? field('成就', fromSteam(achView(it))) : steamOf(it).noAch ? field('成就', h('div', { class: 'from-steam muted' }, '這款遊戲沒有 Steam 成就')) : field('成就（已解鎖／全部）', h('div', { class: 'row ach-edit' }, num('achDone', { min: 0, step: 1, 'aria-label': '已解鎖成就數' }), '／', num('achTotal', { min: 0, step: 1, 'aria-label': '全部成就數' })), achView(it)),
+        steamOf(it).first ? field('第一次遊玩', fromSteam(startOf(it), false)) : field('第一次遊玩', date('startDate')),
+        steamOf(it).last ? field('最近一次遊玩', fromSteam(endOf(it), false)) : field('最近一次遊玩', date('endDate')),
         field('發售日', h('input', { type: 'date', value: it.released || '', onchange: e => set('released', e.target.value) })),
         field('開發商', text('developer'))) : h('div', { class: 'grid2' },
         SELECT_KEYS.map(k => field(optLabel(k), select(k, opts(k)))),
@@ -1502,7 +1509,7 @@ function quoteEl(lead, text, extra) {
 function viewDrawer(it, d) {
   const hrs = hoursOf(it);
   const info = (GAME ? [
-    ['遊玩時數', hrs == null ? '' : hrs + ' 小時'], ['成就', achText(it)], ['開始日期', it.startDate], ['完成日期', it.endDate],
+    ['遊玩時數', hrs == null ? '' : hrs + ' 小時'], ['成就', achText(it)], ['第一次遊玩', startOf(it)], ['最近一次遊玩', endOf(it)],
     ['發售日', it.released], ['開發商', it.developer], ['商店', it.steam ? steamLink(it) : ''],
   ] : [
     ['季度', it.season], ['首播日', it.premiere], ['集數', isNum(it.episodes) ? it.episodes + ' 集' : ''],
@@ -2442,6 +2449,7 @@ function openSettings() {
   const ytKey = h('input', { type: 'password', value: LS.get('ytKey', ''), placeholder: 'YouTube Data API v3 金鑰', autocomplete: 'off' });
   const steamMin = h('input', { type: 'number', min: 0, step: 0.5, value: steamMinHours(), class: 'num-s' });
   const steamAuto = h('input', { type: 'checkbox', checked: !!store.settings.steamAuto });
+  const steamDates = h('input', { type: 'checkbox', checked: !!store.settings.steamDates });
   const steamLib = h('input', { type: 'checkbox', checked: !!store.settings.steamLibrary });
   const autoplay = h('input', { type: 'checkbox', checked: LS.get('autoplay', true) });
   const ytPremium = h('input', { type: 'checkbox', checked: LS.get('ytPremium', false) });
@@ -2455,10 +2463,10 @@ function openSettings() {
     LS.set('autoplay', autoplay.checked);
     LS.set('ytPremium', ytPremium.checked);
     if (GAME) {
-      const was = !!store.settings.steamLibrary;
+      const was = !!store.settings.steamLibrary, dates0 = !!store.settings.steamDates;
       const hrs = Math.max(0, Number(steamMin.value) || 0), min0 = steamMinHours();
-      store.setSettings({ steamLibrary: steamLib.checked, steamMinHours: hrs, ...((steamAuto.checked || store.settings.steamAuto !== undefined) && { steamAuto: steamAuto.checked }) });
-      if (was !== steamLib.checked || (steamLib.checked && hrs !== min0)) requestSteam();
+      store.setSettings({ steamLibrary: steamLib.checked, steamDates: steamDates.checked, steamMinHours: hrs, ...((steamAuto.checked || store.settings.steamAuto !== undefined) && { steamAuto: steamAuto.checked }) });
+      if (was !== steamLib.checked || dates0 !== steamDates.checked || (steamLib.checked && hrs !== min0)) requestSteam();
       else autoAddSteam();
     }
     else store.setSettings({ siteTitle: siteTitle.value.trim() || 'Our Media List', tmdbKey: undefined, people, tiers: draft.tiers.map(({ label, desc, min, color }) => ({ label, desc, min, color })) });
@@ -2479,6 +2487,7 @@ function openSettings() {
       h('label', { class: 'blind-opt' }, steamLib, ' 遊戲庫清單：新增遊戲時可以直接從我的遊戲庫挑'),
       h('label', { class: 'blind-opt' }, steamAuto, ' 自動加入新遊戲：玩到下面的時數就加進清單（匯入時沒勾的、刪掉的不會再加）'),
       h('label', { class: 'blind-opt' }, '只抓玩過 ', steamMin, ' 小時以上的遊戲'),
+      h('label', { class: 'blind-opt' }, steamDates, ' 遊玩日期：自動抓第一次和最近一次遊玩的日期（只有日期，沒有幾點；會公開，之後關掉也還留在歷史紀錄）'),
       h('p', { class: 'muted' }, '遊戲庫清單打開後，達到時數的遊戲名稱和時數會寫進公開的資料 repo，任何人都看得到，之後關掉也還留在歷史紀錄。自動加入需要這份清單。不想公開的遊戲，請先把 Steam 編號加進 Secrets 的 STEAM_EXCLUDE（多個用逗號分開）再打開。'),
       steamImported() ? h('p', { class: 'small' }, h('a', { href: '#', class: 'muted', onclick: e => { e.preventDefault(); openSteamImport(); } }, '再次批次匯入（只會列出還沒加入的遊戲）')) : null] : [h('h4', {}, '自動查詢'),
     h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'TMDB 金鑰（只存在這台裝置；資料 repo 是公開的，金鑰不放那裡）'), tmdb),
