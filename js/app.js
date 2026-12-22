@@ -849,9 +849,10 @@ function applyCardBg() {
   root.style.setProperty('--cb-filter', `saturate(${o.sat}%) brightness(${o.bri}%)` + (o.blur ? ` blur(${o.blur}px)` : ''));
 }
 // 作品的 Tier：看得到的評分取平均（防偷看時不算對方的，免得從顏色猜到）
+// 平均先四捨五入到小數一位再分級，顯示的分數和 Tier 才會一致
+const avgScore = v => v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10) / 10 : null;
 function cardTier(it) {
-  const v = PERSON_KEYS.filter(k => isNum(it[k + 'Score']) && !isHidden(it, k)).map(k => it[k + 'Score']);
-  return v.length ? tierOf(v.reduce((a, b) => a + b, 0) / v.length) : null;
+  return tierOf(avgScore(PERSON_KEYS.filter(k => isNum(it[k + 'Score']) && !isHidden(it, k)).map(k => it[k + 'Score'])));
 }
 function cardProps(it, cls, extra) {
   const t = cardTier(it);
@@ -998,32 +999,36 @@ function renderGallery() {
 // ----- Tier List -----
 function renderTier() {
   const p = ui.tierPerson;
-  const key = p + 'Score';
+  const isAvg = p === 'avg';   // 兩人平均：兩人都評過才算
+  const scores = it => PERSON_KEYS.filter(k => isNum(it[k + 'Score']));
+  const val = it => isAvg ? (scores(it).length === PERSON_KEYS.length ? avgScore(PERSON_KEYS.map(k => it[k + 'Score'])) : null) : it[p + 'Score'];
+  const concealed = it => isAvg ? scores(it).some(k => isHidden(it, k)) : isHidden(it, p);
   const scope = ui.tierScope;
   const tiers = getTiers();
   const list = filtered().filter(it => scope === 'all' ? true : scope === 'movie' ? MOVIE_CATS.includes(it.category) : !MOVIE_CATS.includes(it.category));
-  const rated = list.filter(it => isNum(it[key]) && !isHidden(it, p)).sort((a, b) => b[key] - a[key]);
-  const hiddenCount = list.filter(it => isNum(it[key]) && isHidden(it, p)).length;
-  const unrated = list.filter(it => !isNum(it[key]) && it.status === '已看完');
+  const rated = list.filter(it => isNum(val(it)) && !concealed(it)).sort((a, b) => val(b) - val(a));
+  const hiddenCount = list.filter(it => (isAvg ? scores(it).length > 0 : isNum(val(it))) && concealed(it)).length;
+  const unrated = isAvg ? list.filter(it => scores(it).length === 1 && !concealed(it)) : list.filter(it => !isNum(val(it)) && it.status === '已看完');
   const rule = tiers.map((t, i) => i === tiers.length - 1 ? `其餘 ${t.label}` : `≥${t.min} ${t.label}`).join('、');
   const toolbar = h('div', { class: 'view-toolbar' },
     people().map(pp => h('button', { class: 'btn sm person-btn ' + (p === pp.key ? 'primary' : 'ghost'), onclick: () => { ui.tierPerson = pp.key; LS.set('tierPerson', pp.key); renderMain(); } }, avatar(pp, 'xs'), pp.name + '的')),
+    h('button', { class: 'btn sm person-btn ' + (isAvg ? 'primary' : 'ghost'), onclick: () => { ui.tierPerson = 'avg'; LS.set('tierPerson', 'avg'); renderMain(); } }, people().map(pp => avatar(pp, 'xs')), '兩人平均'),
     h('span', { class: 'sep' }),
     [['all', '全部'], ['series', '影集・動畫'], ['movie', '電影']].map(([k, l]) => h('button', { class: 'btn sm ' + (scope === k ? 'primary' : 'ghost'), onclick: () => { ui.tierScope = k; LS.set('tierScope', k); renderMain(); } }, l)),
     h('span', { class: 'hint' }, `分級：${rule}（可在設定修改）`));
   const rows = tiers.map(t => {
-    const items = rated.filter(it => tierOf(it[key]) === t);
+    const items = rated.filter(it => tierOf(val(it)) === t);
     return h('div', { class: 'tier-row' },
       h('div', { class: 'tier-label', style: { background: t.color } }, h('b', {}, t.label), t.desc ? h('small', {}, t.desc) : null),
-      h('div', { class: 'tier-items' }, items.length ? items.map(it => h('div', { class: 'tier-item', title: `${it.title}（${it[key]}）`, onclick: () => openDrawer(it.id) },
-        coverEl(it, 'poster'), h('span', { class: 'tier-score' }, scoreRing(it[key], 30)), h('div', { class: 'tier-name' }, it.title))) : h('span', { class: 'muted' }, '—')));
+      h('div', { class: 'tier-items' }, items.length ? items.map(it => h('div', { class: 'tier-item', title: isAvg ? `${it.title}（平均 ${val(it)}：${people().map(pp => pp.name + ' ' + it[pp.key + 'Score']).join('、')}）` : `${it.title}（${val(it)}）`, onclick: () => openDrawer(it.id) },
+        coverEl(it, 'poster'), h('span', { class: 'tier-score' }, scoreRing(val(it), 30)), h('div', { class: 'tier-name' }, it.title))) : h('span', { class: 'muted' }, '—')));
   });
   const hiddenNote = hiddenCount ? h('div', { class: 'note-box lock-note' },
-    `🔒 還有 ${hiddenCount} 部${pname(p)}評過、但你（${pname(me())}）還沒評分的作品，先不顯示。`,
+    `🔒 還有 ${hiddenCount} 部${isAvg ? '對方' : pname(p)}評過、但你（${pname(me())}）還沒評分的作品，先不顯示。`,
     h('button', { class: 'btn ghost sm', onclick: () => { ui.filter.todo = true; LS.set('filter', ui.filter); render(); } }, '去補評分')) : null;
   return h('div', { class: 'tier-view' }, toolbar, hiddenNote, h('div', { class: 'tiers' }, rows),
-    unrated.length ? h('div', { class: 'unrated' }, h('b', {}, `已看完但${pname(p)}還沒評分（${unrated.length}）：`),
-      unrated.map(it => h('button', { class: 'chip', onclick: () => openDrawer(it.id) }, it.title))) : null);
+    unrated.length ? h('div', { class: 'unrated' }, h('b', {}, isAvg ? `只有一人評分，還不能算平均（${unrated.length}）：` : `已看完但${pname(p)}還沒評分（${unrated.length}）：`),
+      unrated.map(it => h('button', { class: 'chip', onclick: () => openDrawer(it.id) }, it.title, isAvg ? h('span', { class: 'muted' }, ` 缺${pname(PERSON_KEYS.find(k => !isNum(it[k + 'Score'])))}`) : null))) : null);
 }
 
 // ----- 回憶錄（時間軸） -----
