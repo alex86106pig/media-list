@@ -1435,10 +1435,14 @@ function destroyPlayer() {
 // 播放器位置：side＝抽屜左邊的大畫面、top＝抽屜標題下方、空字串＝抽屜底部的小播放器。
 // 只換 class、不搬動節點，iframe 才不會重載、音樂才不會中斷
 const SIDE_MIN = 420, SIDE_GAP = 24;
+// 手機（含橫放）預設縮小、電腦預設大畫面，各自記住使用者的選擇
+const mqPhone = window.matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 500px)');
+const smallKey = () => mqPhone.matches ? 'playerSmallPhone' : 'playerSmall';
+const playerSmall = () => LS.get(smallKey(), mqPhone.matches);
 function layoutPlayer() {
   const bar = player.bar; if (!bar) return;
   const d = bar.parentNode, avail = window.innerWidth - d.offsetWidth - SIDE_GAP * 2;
-  const mode = player.media.startsWith('sp:') || LS.get('playerSmall', false) ? ''
+  const mode = player.media.startsWith('sp:') || playerSmall() ? ''
     : !isDraft(player.itemId) && avail >= SIDE_MIN ? 'side' : 'top';
   if (mode === 'side') bar.style.setProperty('--pw', Math.round(Math.max(SIDE_MIN, Math.min(avail, (window.innerHeight - 190) * 16 / 9, 1100))) + 'px');
   if (bar.dataset.mode === mode) return;
@@ -1539,7 +1543,7 @@ function drawPlayerControls(it) {
   const small = !player.bar.dataset.mode, side = player.bar.dataset.mode === 'side';
   const sizeBtn = isSp ? null : h('button', {
     type: 'button', class: 'btn ghost sm yt-size', title: small ? '放大畫面' : '縮到抽屜底部',
-    onclick: () => { LS.set('playerSmall', !small); layoutPlayer(); },
+    onclick: () => { LS.set(smallKey(), !small); layoutPlayer(); },
   }, small ? '⤢ 放大' : '⤡ 縮小');
   put(player.head, player.chips, side ? sizeBtn : null);
   put(player.controls,
