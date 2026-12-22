@@ -1351,14 +1351,14 @@ function drawerGrip(d) {
   g = h('div', { class: 'drawer-resize', title: '拖曳調整寬度（雙擊恢復）' });
   g.addEventListener('pointerdown', e => {
     e.preventDefault(); g.setPointerCapture(e.pointerId); d.classList.add('resizing');
-    const move = ev => setDrawerW(window.innerWidth - ev.clientX);
+    const move = ev => { setDrawerW(window.innerWidth - ev.clientX); layoutPlayer(); };
     const up = () => {
       g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up); d.classList.remove('resizing');
       LS.set('drawerW', parseInt(getComputedStyle(document.documentElement).getPropertyValue('--drawer-w')) || 0);
     };
     g.addEventListener('pointermove', move); g.addEventListener('pointerup', up);
   });
-  g.addEventListener('dblclick', () => { setDrawerW(0); LS.set('drawerW', 0); });
+  g.addEventListener('dblclick', () => { setDrawerW(0); LS.set('drawerW', 0); layoutPlayer(); });
   d.prepend(g);
   return g;
 }
@@ -1402,13 +1402,27 @@ function loadSpotify() {
 }
 
 // sp：Spotify 控制器；spState：最近一次回報的 { position, duration }（毫秒）
-const player = { itemId: null, themeId: null, media: null, yt: null, sp: null, spState: null, bar: null, holder: null, chips: null, controls: null, err: null };
+const player = { itemId: null, themeId: null, media: null, yt: null, sp: null, spState: null, bar: null, head: null, holder: null, chips: null, controls: null, err: null };
 function destroyPlayer() {
   try { if (player.yt && player.yt.destroy) player.yt.destroy(); } catch { /* ignore */ }
   try { if (player.sp) player.sp.destroy(); } catch { /* ignore */ }
   if (player.bar) player.bar.remove();
-  Object.assign(player, { itemId: null, themeId: null, media: null, yt: null, sp: null, spState: null, bar: null, holder: null, chips: null, controls: null, err: null });
+  Object.assign(player, { itemId: null, themeId: null, media: null, yt: null, sp: null, spState: null, bar: null, head: null, holder: null, chips: null, controls: null, err: null });
 }
+// 播放器位置：side＝抽屜左邊的大畫面、top＝抽屜標題下方、空字串＝抽屜底部的小播放器。
+// 只換 class、不搬動節點，iframe 才不會重載、音樂才不會中斷
+const SIDE_MIN = 420, SIDE_GAP = 24;
+function layoutPlayer() {
+  const bar = player.bar; if (!bar) return;
+  const d = bar.parentNode, avail = window.innerWidth - d.offsetWidth - SIDE_GAP * 2;
+  const mode = player.media.startsWith('sp:') || LS.get('playerSmall', false) ? ''
+    : !isDraft(player.itemId) && avail >= SIDE_MIN ? 'side' : 'top';
+  if (mode === 'side') bar.style.setProperty('--pw', Math.round(Math.max(SIDE_MIN, Math.min(avail, (window.innerHeight - 190) * 16 / 9, 1100))) + 'px');
+  if (bar.dataset.mode === mode) return;
+  bar.dataset.mode = mode;
+  drawPlayerControls(getItem(player.itemId));
+}
+window.addEventListener('resize', layoutPlayer);
 function syncPlayer(d, it) {
   const list = playable(it);
   if (!list.length) { if (player.bar) destroyPlayer(); return; }
@@ -1430,8 +1444,10 @@ function buildPlayer(d, it, t, autoplay) {
   player.holder = h('div', { class: isSp ? 'sp-holder' : 'yt-holder' }, target);
   player.chips = h('div', { class: 'yt-chips' });
   player.controls = h('div', { class: 'yt-controls' });
-  player.bar = h('div', { class: 'player-bar' }, player.chips, h('div', { class: isSp ? 'yt-row sp-row' : 'yt-row' }, player.holder, player.controls));
+  player.head = h('div', { class: 'yt-head' }, player.chips);
+  player.bar = h('div', { class: 'player-bar' }, player.head, h('div', { class: isSp ? 'yt-row sp-row' : 'yt-row' }, player.holder, player.controls));
   d.append(player.bar);
+  layoutPlayer();
   if (isSp) return startSpotify(target, it);
   loadYT().then(YT => {
     if (!player.holder || !player.holder.contains(target)) return;   // 已經換別部了
@@ -1497,8 +1513,14 @@ function drawPlayerControls(it) {
   };
   const errMsg = player.err === 101 || player.err === 150 ? '這支影片的上傳者不允許嵌入播放，請到 YouTube 聽。'
     : player.err ? `播放器載入失敗，可以到 ${site} 聽。` : null;
+  const small = !player.bar.dataset.mode, side = player.bar.dataset.mode === 'side';
+  const sizeBtn = isSp ? null : h('button', {
+    type: 'button', class: 'btn ghost sm yt-size', title: small ? '放大畫面' : '縮到抽屜底部',
+    onclick: () => { LS.set('playerSmall', !small); layoutPlayer(); },
+  }, small ? '⤢ 放大' : '⤡ 縮小');
+  put(player.head, player.chips, side ? sizeBtn : null);
   put(player.controls,
-    h('div', { class: 'yt-title' }, h('b', {}, cur.title || cur.kind || '主題曲'), cur.artist ? h('span', { class: 'muted' }, ' · ' + cur.artist) : null),
+    h('div', { class: 'yt-top' }, h('div', { class: 'yt-title' }, h('b', {}, cur.title || cur.kind || '主題曲'), cur.artist ? h('span', { class: 'muted' }, ' · ' + cur.artist) : null), side ? null : sizeBtn),
     errMsg ? h('div', { class: 'yt-err' }, errMsg) : null,
     isSp && spIsPreview(player.spState) ? h('div', { class: 'muted small' }, '現在是 30 秒試聽；這個瀏覽器登入 Spotify 後才能聽整首。') : null,
     h('div', { class: 'row' },

@@ -531,6 +531,21 @@ textarea.autogrow { resize: vertical; overflow: hidden; min-height: 54px; }
 .muted.small { font-size: 12px; margin: 0; }
 .theme-list { margin: 0; padding-left: 18px; line-height: 1.7; }
 .player-bar { border-top: 1px solid var(--line); background: var(--panel2); padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; flex: none; }
+/* 大畫面：抽屜左邊（side）或標題下方（top） */
+.yt-head { display: flex; gap: 8px; align-items: center; }
+.yt-head:not(:has(button)) { display: none; }
+.yt-top { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.yt-top .yt-title { flex: 1; min-width: 0; }
+.yt-size { margin-left: auto; white-space: nowrap; }
+.player-bar[data-mode=side] { position: absolute; right: calc(100% + 24px); top: 50%; transform: translateY(-50%); width: var(--pw); padding: 10px; gap: 8px; border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+.player-bar[data-mode=top] { order: -1; border-top: 0; border-bottom: 1px solid var(--line); padding: 0 0 8px; }
+.drawer-head { order: -2; }
+.player-bar:is([data-mode=side], [data-mode=top]) .yt-row { flex-direction: column; align-items: stretch; gap: 8px; }
+.player-bar:is([data-mode=side], [data-mode=top]) .yt-holder { width: 100%; height: auto; aspect-ratio: 16 / 9; }
+.player-bar[data-mode=top] .yt-holder { width: min(100%, 38vh * 16 / 9); margin: 0 auto; border-radius: 0; }
+.player-bar[data-mode=top] :is(.yt-head, .yt-controls) { padding: 0 12px; }
+.player-bar[data-mode=top] .yt-head { padding-top: 8px; }
+.drawer.resizing iframe { pointer-events: none; }
 .yt-chips { display: flex; gap: 4px; flex-wrap: wrap; }
 .yt-chips:empty { display: none; }
 .yt-row { display: flex; gap: 10px; align-items: center; }
