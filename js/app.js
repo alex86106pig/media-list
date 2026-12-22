@@ -261,6 +261,28 @@ window.addEventListener('popstate', () => {
   syncBack();
 });
 
+// 電腦的 Esc：和返回一樣一次關一層（篩選選單 → 視窗 → 抽屜），都關了就不動作
+function escBack() {
+  if (document.querySelector('.fdd-panel:not([hidden])')) return renderFilters();
+  if ($('#modalHost').childElementCount) return closeModal();
+  if (ui.editingId) closeDrawer();
+}
+// 點過播放器後，鍵盤會被 YouTube／Spotify 的內嵌頁拿走，Esc 傳不到這裡；除非是用 Tab 鍵移進去的，否則把鍵盤拿回來
+let tabAt = -1e9;
+document.addEventListener('keydown', e => { if (e.key === 'Tab') tabAt = performance.now(); }, true);
+window.addEventListener('blur', () => setTimeout(() => {
+  const f = document.activeElement;
+  if (f?.tagName === 'IFRAME' && player.holder?.contains(f) && performance.now() - tabAt > 500) { f.blur(); window.focus(); }
+}, 0));
+// 拿回鍵盤後，補回 YouTube 常用的按鍵：空白鍵播放／暫停、左右鍵前後 5 秒
+function playerKeys(e) {
+  if (!ui.editingId || !player.yt?.getPlayerState || document.activeElement !== document.body || $('#modalHost').childElementCount || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.key === ' ') { if (!e.repeat) player.yt.getPlayerState() === 1 ? player.yt.pauseVideo() : player.yt.playVideo(); }
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') player.yt.seekTo(Math.max(0, player.yt.getCurrentTime() + (e.key === 'ArrowLeft' ? -5 : 5)), true);
+  else return;
+  e.preventDefault();
+}
+
 // ---------------- 下拉重新整理（觸控）----------------
 // 畫面是固定版面、只有裡面的清單會捲，瀏覽器內建的下拉重整不會觸發，所以自己做
 async function pullRefresh() {
@@ -360,7 +382,8 @@ function buildChrome() {
   if ($('#btnAdd')) $('#btnAdd').onclick = openAdd;   // 剛發布時可能還是舊的 index.html
   $('#backdrop').onclick = closeDrawer;
   document.onkeydown = e => {
-    if (e.key === 'Escape') { if ($('#modalHost').childElementCount) closeModal(); else closeDrawer(); }
+    if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) escBack();   // 選字中的 Esc 是取消選字
+    else playerKeys(e);
     if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('#fSearch')?.focus(); }
   };
 }
