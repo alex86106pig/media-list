@@ -80,6 +80,7 @@ const ui = {
   tierScope: LS.get('tierScope', 'all'),
   boardGroup: LS.get('boardGroup', 'status'),
   editingId: null,
+  draft: null,       // 新增視窗裡還沒存的作品（id 同 editingId）
 };
 let cfg = LS.get('cfg', { token: '', repo: 'alex86106pig/media-list-data' });
 const params = new URLSearchParams(location.search);
@@ -159,6 +160,7 @@ const me = () => { if (READONLY) return null; const m = LS.get('me', null); retu
 const blindOn = () => !!me() && !LS.get('blindOff', false);
 const peekSet = new Set(LS.get('peek', []));
 function isHidden(it, key) {
+  if (ui.draft && it.id === ui.draft.id) return false;   // 正在新增的作品是自己填的，不用遮
   if (!blindOn() || key === me()) return false;
   if (isNum(it[me() + 'Score'])) return false;
   return !peekSet.has(it.id);
@@ -190,7 +192,7 @@ function alignBack() {
 }
 window.addEventListener('popstate', () => {
   if (backBusy) { backBusy = false; syncBack(); return; }   // 自己退的，不是使用者按返回
-  while (layerCount() > backDepth()) { if ($('#modalHost').childElementCount) closeModal(); else closeDrawer(); }
+  while (layerCount() > backDepth()) { if ($('#modalHost').childElementCount) closeModal(); else if (closeDrawer() === false) break; }
   syncBack();
 });
 
@@ -257,7 +259,7 @@ async function boot() {
   store = new Store({ token: READONLY ? '' : cfg.token, repo: LOCAL_MODE ? 'local-test' : cfg.repo, mode: LOCAL_MODE ? 'local' : READONLY ? 'public' : 'github' });
   initCovers(store);
   store.onStatus = setSync;
-  store.onRemoteChange = () => { render(); if (ui.editingId) refreshDrawer(); };
+  store.onRemoteChange = () => { render(); if (ui.editingId && !ui.draft) refreshDrawer(); };
   if (store.loadCache()) render();
   else renderEmpty('載入中…');
   try {
@@ -275,6 +277,7 @@ async function boot() {
     else toast('讀取失敗，顯示上次的快取資料');
   }
   window.addEventListener('focus', debounce(() => store.refreshIfChanged().then(c => c && toast('已載入對方的更新')).catch(() => {}), 500));
+  window.addEventListener('beforeunload', e => { if (draftDirty()) { e.preventDefault(); e.returnValue = ''; } });
   window.addEventListener('beforeunload', e => { if (store.changed.size || store.settingsChanged) { store.save(); e.preventDefault(); e.returnValue = ''; } });
 }
 
@@ -289,20 +292,12 @@ function buildChrome() {
   $('#btnSettings').onclick = () => READONLY ? openSetup() : openSettings();
   $('#btnMe').onclick = () => store ? openWhoAmI(false) : openSetup();
   if (READONLY) { $('#btnSettings').textContent = '🔑 編輯'; $('#btnSettings').title = '輸入 token 開始編輯'; $('#btnSettings').classList.remove('icon'); $('#btnSettings').classList.add('ghost', 'sm'); }
-  $('#quickAdd').onsubmit = onQuickAdd;
+  if ($('#btnAdd')) $('#btnAdd').onclick = openAdd;   // 剛發布時可能還是舊的 index.html
   $('#backdrop').onclick = closeDrawer;
   document.onkeydown = e => {
     if (e.key === 'Escape') { if ($('#modalHost').childElementCount) closeModal(); else closeDrawer(); }
     if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('#fSearch')?.focus(); }
   };
-}
-
-function fillStatusSelect() {
-  const sel = $('#qaStatus');
-  const keep = sel.value || LS.get('qaStatus', '想看');
-  sel.replaceChildren(...opts('status').map(s => h('option', { value: s }, s)));
-  sel.value = opts('status').includes(keep) ? keep : opts('status')[0];
-  sel.onchange = () => LS.set('qaStatus', sel.value);
 }
 
 let tokenWarned = false;
@@ -487,7 +482,6 @@ function render() {
   setTiers(store.settings.tiers);
   const title = store.settings.siteTitle || 'Our Media List';
   $('#brandText').textContent = title; document.title = title;
-  fillStatusSelect();
   const m = me();
   if (READONLY) $('#btnMe').hidden = true;
   else put($('#btnMe'), m ? [avatar(person(m), 'xs'), person(m).name, blindOn() ? ' 🔒' : ''] : '我是誰？');
@@ -999,43 +993,77 @@ function applyStatus(it, status) {
   const next = { ...it, status };
   if (status === '已看完' && !next.endDate) next.endDate = todayISO();
   if (status === '觀看中' && !next.startDate) next.startDate = todayISO();
-  store.upsert(next);
-  renderMain();
+  putItem(next);
+  if (!isDraft(it.id)) renderMain();
   if (ui.editingId === it.id) refreshDrawer();
 }
 
-function onQuickAdd(e) {
-  e.preventDefault();
+// 新增視窗：先放在 ui.draft，按「儲存」才寫進清單。編輯面板的欄位都透過 getItem／putItem 讀寫，兩邊共用
+const isDraft = id => !!ui.draft && ui.draft.id === id;
+const getItem = id => isDraft(id) ? ui.draft : store.items.find(x => x.id === id);
+const putItem = it => { if (isDraft(it.id)) ui.draft = it; else store.upsert(it); };
+const draftDirty = () => !!ui.draft && JSON.stringify(ui.draft) !== ui.draftBase;
+function dropDraft() {
+  if (ui.draftCover) URL.revokeObjectURL(ui.draftCover.url);
+  Object.assign(ui, { draft: null, draftBase: '', draftCover: null, draftFilled: {}, draftSaving: false });
+}
+function openAdd() {
   if (READONLY) return;
   if (!store) return openSetup();
-  const title = $('#qaTitle').value.trim();
-  if (!title) return;
-  const dup = store.items.find(x => x.title === title);
-  if (dup && !confirm(`「${title}」已經在清單裡，還要新增一筆嗎？`)) { openDrawer(dup.id); return; }
-  const now = new Date().toISOString();
-  const item = { id: uid(), title, status: $('#qaStatus').value, tags: [], createdAt: now };
-  if (item.status === '已看完') item.endDate = todayISO();
-  if (item.status === '觀看中') item.startDate = todayISO();
+  const st = opts('status');
+  dropDraft();
+  ui.draft = { id: uid(), title: '', status: st.includes('想看') ? '想看' : st[0], tags: [] };
+  ui.draftBase = JSON.stringify(ui.draft);
+  openDrawer(ui.draft.id);
+  $('#draftTitle').focus();
+}
+async function saveDraft() {
+  const id = ui.draft && ui.draft.id;
+  const title = id && ui.draft.title.trim();
+  if (!title || ui.draftSaving) return;
+  if (store.items.some(x => x.title === title) && !confirm(`「${title}」已經在清單裡，還要再新增一筆嗎？`)) return;
+  let cover = ui.draft.cover;
+  if (ui.draftCover && cover === ui.draftCover.url) {
+    ui.draftSaving = true; refreshDrawer();
+    try {
+      cover = coverPath(id);
+      await store.putFile(cover, new Uint8Array(await ui.draftCover.blob.arrayBuffer()), `封面：${title}`);
+    } catch (e) {
+      if (isDraft(id)) { ui.draftSaving = false; refreshDrawer(); }
+      return toast('封面上傳失敗，還沒儲存：' + e.message);
+    }
+    if (!isDraft(id)) return;   // 上傳途中放棄了
+  }
+  const item = { ...ui.draft, title: ui.draft.title.trim() || title, createdAt: new Date().toISOString() };
+  if (cover) item.cover = cover;
+  closeDrawer({ force: true });
   store.upsert(item);
-  $('#qaTitle').value = '';
   render();
-  openDrawer(item.id);
-  openLookup(item.id);
+  toast(`已新增「${item.title}」`);
+  localizeCover(id);
 }
 
 // ---------------- 編輯面板 ----------------
 function openDrawer(id) {
   ui.editingId = id;
+  // 新增是置中的視窗、編輯是右側抽屜；切換樣式時不要播動畫
+  const dr = $('#drawer');
+  dr.style.transition = 'none';
+  dr.classList.toggle('is-draft', isDraft(id));
+  void dr.offsetWidth;
+  dr.style.transition = '';
   refreshDrawer();
   $('#drawer').classList.add('open');
   $('#drawer').setAttribute('aria-hidden', 'false');
   $('#backdrop').classList.add('show');
   syncBack();
 }
-function closeDrawer() {
+function closeDrawer(o) {
   // 用返回鍵關閉時，文字框可能還沒失去焦點；先讓它觸發 change 存檔，才不會漏掉正在打的字
   const d = $('#drawer'), act = document.activeElement;
-  if (ui.editingId && d.contains(act) && store.items.some(x => x.id === ui.editingId)) act.blur();
+  if (ui.editingId && d.contains(act) && getItem(ui.editingId)) act.blur();
+  if (ui.draft && !(o && o.force === true) && draftDirty() && !confirm('這部作品還沒儲存，確定要放棄嗎？')) { syncBack(); return false; }
+  if (ui.draft) dropDraft();
   ui.editingId = null;
   syncBack();
   destroyPlayer();
@@ -1044,29 +1072,37 @@ function closeDrawer() {
   $('#backdrop').classList.remove('show');
 }
 
+// 滑鼠按下時輸入框會先失去焦點並觸發重畫，按鈕被換掉就點不到；等放開後再重畫
+let mouseHeld = false, redrawTimer = 0;
+document.addEventListener('mousedown', e => { mouseHeld = !(e.target.closest && e.target.closest('select')); }, true);
+document.addEventListener('mouseup', () => { mouseHeld = false; if (redrawTimer) redrawLater(0); }, true);
+function redrawLater(ms) { clearTimeout(redrawTimer); redrawTimer = setTimeout(() => { redrawTimer = 0; mouseHeld = false; if (ui.editingId) refreshDrawer(); }, ms); }
+
 function refreshDrawer() {
-  const it = store.items.find(x => x.id === ui.editingId);
+  if (mouseHeld) return redrawLater(600);
+  const it = getItem(ui.editingId);
   const d = $('#drawer');
   if (!it) { closeDrawer(); return; }
   if (READONLY) return viewDrawer(it, d);
+  const draft = isDraft(it.id);
   const set = (k, v) => {
-    const cur = store.items.find(x => x.id === it.id);
+    const cur = getItem(it.id);
     const next = { ...cur };
     if (v === '' || v == null || (typeof v === 'number' && Number.isNaN(v))) delete next[k]; else next[k] = v;
-    store.upsert(next);
-    renderMain();
+    putItem(next);
+    if (!draft) renderMain();
   };
   const field = (label, input, extra) => h('label', { class: 'field' }, h('span', { class: 'flabel' }, label), input, extra || null);
   const text = (k, ph) => h('input', { type: 'text', value: it[k] || '', placeholder: ph || '', onchange: e => set(k, e.target.value.trim()) });
   const num = (k, attrs = {}) => h('input', { type: 'number', inputmode: 'decimal', value: it[k] ?? '', ...attrs, onchange: e => { set(k, e.target.value === '' ? '' : Number(e.target.value)); refreshDrawer(); } });
-  const select = (k, list) => h('select', { class: it[k] ? 'colored c-' + colorOf(k, it[k]) : '', value: it[k] || '', onchange: e => { k === 'status' ? applyStatus(store.items.find(x => x.id === it.id), e.target.value) : (set(k, e.target.value), refreshDrawer()); } },
+  const select = (k, list) => h('select', { class: it[k] ? 'colored c-' + colorOf(k, it[k]) : '', value: it[k] || '', onchange: e => { k === 'status' ? applyStatus(getItem(it.id), e.target.value) : (set(k, e.target.value), refreshDrawer()); } },
     h('option', { value: '' }, '—'), list.map(v => h('option', { value: v }, v)), it[k] && !list.includes(it[k]) ? h('option', { value: it[k] }, it[k]) : null);
   const date = k => h('div', { class: 'row' },
     h('input', { type: 'date', value: it[k] || '', onchange: e => set(k, e.target.value) }),
     h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { set(k, todayISO()); refreshDrawer(); } }, '今天'));
   const tagBox = h('div', { class: 'tagbox' }, opts('tags').map(t => h('button', {
     type: 'button', class: `chip c-${colorOf('tags', t)}` + ((it.tags || []).includes(t) ? ' on' : ''),
-    onclick: () => { const cur = store.items.find(x => x.id === it.id).tags || []; set('tags', cur.includes(t) ? cur.filter(x => x !== t) : [...cur, t]); refreshDrawer(); },
+    onclick: () => { const cur = getItem(it.id).tags || []; set('tags', cur.includes(t) ? cur.filter(x => x !== t) : [...cur, t]); refreshDrawer(); },
   }, t)));
   const scoreBlock = p => isHidden(it, p.key) ? h('div', { class: 'person locked-block' },
     h('div', { class: 'person-head' }, avatar(p, 'md'), h('b', {}, p.name), h('span', { class: 'locked' }, '🔒')),
@@ -1081,15 +1117,25 @@ function refreshDrawer() {
   const themeBox = themeEditor(it, d);
   const coverBox = h('div', { class: 'cover-edit' }, coverEl(it, 'poster big'),
     h('div', { class: 'cover-actions' },
-      h('button', { type: 'button', class: 'btn primary', onclick: () => openLookup(it.id) }, '🔍 自動查詢'),
+      draft ? null : h('button', { type: 'button', class: 'btn primary', onclick: () => openLookup(it.id) }, '🔍 自動查詢'),
       h('button', { type: 'button', class: 'btn ghost sm', onclick: () => pickCoverFile(it.id) }, '上傳封面'),
       h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { const u = prompt('貼上圖片網址（https://…）'); if (u && safeHttpUrl(u.trim())) { set('cover', u.trim()); refreshDrawer(); } } }, '貼圖片網址'),
       it.cover ? h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { set('cover', ''); refreshDrawer(); } }, '移除封面') : null));
-  mountDrawer(d, it,
+  const saveBtn = h('button', { type: 'button', class: 'btn primary', disabled: !(it.title || '').trim() || ui.draftSaving, onclick: saveDraft }, ui.draftSaving ? '儲存中…' : '儲存');
+  const titleRow = draft ? field('片名（必填）', h('div', { class: 'row draft-title' },
+    h('input', {
+      type: 'text', id: 'draftTitle', value: it.title || '', placeholder: '輸入片名', autocomplete: 'off',
+      oninput: e => { putItem({ ...getItem(it.id), title: e.target.value }); saveBtn.disabled = !e.target.value.trim() || !!ui.draftSaving; },
+      onkeydown: e => { if (e.key === 'Enter' && !e.isComposing && e.target.value.trim()) { e.preventDefault(); openLookup(it.id); } },
+    }),
+    h('button', { type: 'button', class: 'btn', onclick: () => openLookup(it.id) }, '🔍 自動查詢'))) : null;
+  mountDrawer(d, it, ...[
+    draft ? h('div', { class: 'drawer-head' }, h('b', { class: 'draft-head' }, '新增作品'), h('button', { type: 'button', class: 'btn icon', onclick: closeDrawer, title: '關閉（Esc）' }, '✕')) :
     h('div', { class: 'drawer-head' },
       h('input', { class: 'title-input', value: it.title || '', onchange: e => { set('title', e.target.value.trim()); } }),
       h('button', { class: 'btn icon', onclick: closeDrawer, title: '關閉（Esc）' }, '✕')),
     h('div', { class: 'drawer-body' },
+      titleRow,
       coverBox,
       h('div', { class: 'grid2' },
         field('狀態', select('status', opts('status'))),
@@ -1106,9 +1152,10 @@ function refreshDrawer() {
       h('div', { class: 'grid2 scores-sec' }, orderedPeople().map(scoreBlock)),
       h('div', { class: 'field themes-sec' }, h('span', { class: 'flabel' }, '🎵 主題曲'), themeBox),
       field('備註', h('textarea', { rows: 3, class: 'autogrow', onchange: e => set('notes', e.target.value.trim()) }, it.notes || '')),
-      h('div', { class: 'drawer-foot' },
+      draft ? null : h('div', { class: 'drawer-foot' },
         h('span', { class: 'muted' }, it.tmdb ? `TMDB ${it.tmdb}` : it.anilist ? `AniList ${it.anilist}` : '', it.updatedAt ? ` · 更新 ${new Date(it.updatedAt).toLocaleString('zh-TW')}` : ''),
-        h('button', { class: 'btn danger sm', onclick: () => { if (confirm(`刪除「${it.title}」？`)) { store.remove(it.id); closeDrawer(); render(); toast('已刪除'); } } }, '刪除'))));
+        h('button', { class: 'btn danger sm', onclick: () => { if (confirm(`刪除「${it.title}」？`)) { store.remove(it.id); closeDrawer(); render(); toast('已刪除'); } } }, '刪除'))),
+    draft ? h('div', { class: 'draft-foot' }, h('button', { type: 'button', class: 'btn ghost', onclick: closeDrawer }, '取消'), saveBtn) : null].filter(Boolean));
   requestAnimationFrame(() => d.querySelectorAll('textarea.autogrow').forEach(autoGrow));
 }
 
@@ -1233,9 +1280,14 @@ function drawerGrip(d) {
 
 function mountDrawer(d, it, ...parts) {
   const grip = drawerGrip(d);
+  // 同一部作品重畫時留在原本的捲動位置
+  const top = d.dataset.item === it.id ? d.querySelector('.drawer-body')?.scrollTop || 0 : 0;
+  d.dataset.item = it.id;
   for (const c of [...d.children]) if (c !== player.bar && c !== grip) c.remove();
   for (const p of parts) d.insertBefore(p, player.bar && player.bar.parentNode === d ? player.bar : null);
   syncPlayer(d, it);
+  const body = d.querySelector('.drawer-body');
+  if (body) { body.scrollTop = top; if (top) requestAnimationFrame(() => { body.scrollTop = top; }); }
 }
 
 let ytReady = null;
@@ -1286,7 +1338,7 @@ function buildPlayer(d, it, t, autoplay) {
       // 有 YouTube Premium 的裝置用一般網域，才帶得到登入狀態、不播廣告
       width: 192, height: 108, videoId: player.videoId, host: LS.get('ytPremium', false) ? 'https://www.youtube.com' : 'https://www.youtube-nocookie.com',
       playerVars: { start: Math.floor(t.start || 0), autoplay: autoplay ? 1 : 0, playsinline: 1, rel: 0 },
-      events: { onError: e => { player.err = e.data; const cur = store.items.find(x => x.id === player.itemId); if (cur) drawPlayerControls(cur); } },
+      events: { onError: e => { player.err = e.data; const cur = getItem(player.itemId); if (cur) drawPlayerControls(cur); } },
     });
   }).catch(e => { player.err = e.message; drawPlayerControls(it); });
 }
@@ -1303,7 +1355,7 @@ function drawPlayerControls(it) {
   if (!cur) return;
   put(player.chips, list.length > 1 ? list.map(t => h('button', {
     class: 'chip' + (t.id === cur.id ? ' on' : ''), title: [t.title, t.artist].filter(Boolean).join(' · '),
-    onclick: () => { playTheme(t); drawPlayerControls(store.items.find(x => x.id === it.id) || it); },
+    onclick: () => { playTheme(t); drawPlayerControls(getItem(it.id) || it); },
   }, t.kind || '主題曲', t.title ? '：' + t.title.slice(0, 14) : '')) : null);
   const errMsg = player.err === 101 || player.err === 150 ? '這支影片的上傳者不允許嵌入播放，請到 YouTube 聽。'
     : player.err ? '播放器載入失敗，可以到 YouTube 聽。' : null;
@@ -1318,20 +1370,20 @@ function drawPlayerControls(it) {
 function markStart(itemId, themeId) {
   if (!player.yt || !player.yt.getCurrentTime) return toast('播放器還沒準備好');
   const sec = Math.floor(player.yt.getCurrentTime() || 0);
-  const it = store.items.find(x => x.id === itemId); if (!it) return;
-  store.upsert({ ...it, themes: (it.themes || []).map(t => t.id === themeId ? { ...t, start: sec } : t) });
+  const it = getItem(itemId); if (!it) return;
+  putItem({ ...it, themes: (it.themes || []).map(t => t.id === themeId ? { ...t, start: sec } : t) });
   toast(`起播點設為 ${fmtSec(sec)}`);
   refreshDrawer();
 }
 
 // 抽屜裡的主題曲清單編輯
 function themeEditor(it, d) {
-  const now = () => store.items.find(x => x.id === it.id) || it;
+  const now = () => getItem(it.id) || it;
   const list = it.themes || [];
   const save = (arr, redraw) => {
     const next = { ...now() };
     if (arr.length) next.themes = arr; else delete next.themes;
-    store.upsert(next); renderMain();
+    putItem(next); if (!isDraft(it.id)) renderMain();
     if (redraw) refreshDrawer(); else syncPlayer(d, next);
   };
   const upd = (i, patch, redraw) => save((now().themes || []).map((t, j) => j === i ? { ...t, ...patch } : t), redraw);
@@ -1360,13 +1412,13 @@ const isoDur = d => { const m = String(d || '').match(/P(?:(\d+)D)?T?(?:(\d+)H)?
 const officialChannel = ch => / - Topic$/.test(ch) || /vevo$/i.test(ch) || /official|公式/i.test(ch);
 
 function openThemeSearch(id) {
-  const it = store.items.find(x => x.id === id);
+  const it = getItem(id);
   const key = LS.get('ytKey', '');
   const isMovie = MOVIE_CATS.includes(it.category);
   const presets = isMovie ? ['soundtrack', 'main theme', 'OST', 'theme song'] : ['opening', 'ending', 'theme song', 'insert song', 'OST'];
   const kindWord = k => ({ 片頭曲: 'opening', 片尾曲: 'ending', 主題曲: isMovie ? 'soundtrack' : 'theme song', 插曲: 'insert song' }[k]);
   const zhTitle = String(it.title || '').replace(/\s*[-－]?\s*(S\d+|第.+季)$/i, '').trim() || it.title;
-  let en = enTitleCache[id] || null; // { title, sure }
+  let en = (!isDraft(id) && enTitleCache[id]) || null; // { title, sure }
   let useEn = !!en;
   let base = useEn ? en.title : zhTitle;
   let suffix = '';
@@ -1389,8 +1441,8 @@ function openThemeSearch(id) {
   const sortBtns = h('div', { class: 'row yt-sort' });
   const results = h('div', { class: 'yt-results' });
   const add = (url, title, artist) => {
-    const cur = store.items.find(x => x.id === id);
-    store.upsert({ ...cur, themes: [...(cur.themes || []), { id: uid(), kind: kind.value, title: title || '', artist: artist || '', url, start: ytStartFromUrl(url) }] });
+    const cur = getItem(id);
+    putItem({ ...cur, themes: [...(cur.themes || []), { id: uid(), kind: kind.value, title: title || '', artist: artist || '', url, start: ytStartFromUrl(url) }] });
     closeModal(); renderMain(); refreshDrawer(); toast('已加入主題曲');
   };
   const decode = s => { const t = document.createElement('textarea'); t.innerHTML = s; return t.value; };
@@ -1453,7 +1505,7 @@ function openThemeSearch(id) {
   if (en) { if (key) go(); return; }
   lookup.englishTitle(it, LS.get('tmdbKey', '')).then(r => {
     if (r.title && r.title !== it.title) {
-      en = r; enTitleCache[id] = r; LS.set('enTitles', enTitleCache);
+      en = r; if (!isDraft(id)) { enTitleCache[id] = r; LS.set('enTitles', enTitleCache); }
       // 使用者還沒改過關鍵字才換成英文
       const untouched = q.value === `${base} ${suffix}`;
       useEn = true; base = r.title; if (untouched) setQ(suffix);
@@ -1464,14 +1516,17 @@ function openThemeSearch(id) {
 }
 
 // 圖片縮小後存進資料 repo；square = 裁成正方形（頭像）
-async function uploadImage(file, path, maxW, square, message) {
+async function toWebp(file, maxW, square) {
   const bmp = await createImageBitmap(file);
   let sx = 0, sy = 0, sw = bmp.width, sh = bmp.height;
   if (square) { const s = Math.min(sw, sh); sx = (sw - s) / 2; sy = (sh - s) / 2; sw = sh = s; }
   const w = Math.min(maxW, sw), hgt = Math.round(sh * w / sw);
   const cv = h('canvas', { width: w, height: hgt });
   cv.getContext('2d').drawImage(bmp, sx, sy, sw, sh, 0, 0, w, hgt);
-  const blob = await new Promise(r => cv.toBlob(r, 'image/webp', 0.82));
+  return new Promise(r => cv.toBlob(r, 'image/webp', 0.82));
+}
+async function uploadImage(file, path, maxW, square, message) {
+  const blob = await toWebp(file, maxW, square);
   await store.putFile(path, new Uint8Array(await blob.arrayBuffer()), message);
   return path;
 }
@@ -1482,12 +1537,40 @@ function pickFile(onFile) {
   inp.click();
 }
 
+const coverPath = id => `covers/${id}-${Date.now().toString(36)}.webp`;
+// 封面是外部網址時下載一份存進資料 repo；對方網站不允許下載就維持網址
+async function localizeCover(id) {
+  const url = store.items.find(x => x.id === id)?.cover;
+  if (READONLY || !/^https:/i.test(url || '')) return;
+  try {
+    const res = await fetch(url, { cache: 'reload', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(20000) });
+    if (!res.ok) throw new Error(res.status);
+    const path = await uploadImage(await res.blob(), coverPath(id), 400, false, `封面：${store.items.find(x => x.id === id)?.title || id}`);
+    const cur = store.items.find(x => x.id === id);
+    if (!cur || cur.cover !== url) return;   // 這段時間刪掉了或換了封面
+    store.upsert({ ...cur, cover: path });
+    renderMain();
+    if (ui.editingId === id && !$('#drawer').contains(document.activeElement)) refreshDrawer();
+  } catch (e) { console.info('封面維持用網址：', e.message); }
+}
+
 function pickCoverFile(id) {
   pickFile(async file => {
     try {
+      if (isDraft(id)) {   // 還沒儲存：先放在記憶體，按儲存才上傳
+        const blob = await toWebp(file, 400, false);
+        if (isDraft(id) && !ui.draftSaving) {
+          if (ui.draftCover) URL.revokeObjectURL(ui.draftCover.url);
+          ui.draftCover = { blob, url: URL.createObjectURL(blob) };
+          putItem({ ...ui.draft, cover: ui.draftCover.url });
+          refreshDrawer();
+          return;
+        }
+        if (!store.items.some(x => x.id === id)) return;   // 放棄新增了；若是剛好先按了儲存，就照一般方式上傳
+      }
       toast('上傳中…');
       const title = store.items.find(x => x.id === id)?.title || id;
-      const path = await uploadImage(file, `covers/${id}-${Date.now().toString(36)}.webp`, 400, false, `封面：${title}`);
+      const path = await uploadImage(file, coverPath(id), 400, false, `封面：${title}`);
       store.upsert({ ...store.items.find(x => x.id === id), cover: path });
       refreshDrawer(); renderMain(); toast('封面已更新');
     } catch (e) { toast('上傳失敗：' + e.message); }
@@ -1498,14 +1581,16 @@ function pickCoverFile(id) {
 const FIELD_LABEL = { cover: '封面', category: '類別', origin: '產地', popularity: '熱度', season: '季度', premiere: '首播日', episodes: '集數', minutes: '單集分鐘', tags: '標籤', title: '名稱（改成查到的中文名）' };
 
 function openLookup(id) {
-  const it = store.items.find(x => x.id === id);
+  const it = getItem(id);
+  const draft = isDraft(id);
   const tmdbKey = LS.get('tmdbKey', '');
-  const q = h('input', { type: 'search', value: it.title, placeholder: '片名（中文、日文、英文都可）' });
+  const q = h('input', { type: 'search', value: it.title || '', placeholder: '片名（中文、日文、英文都可）' });
   const src = h('select', { value: tmdbKey ? 'all' : 'anilist' },
     h('option', { value: 'all' }, 'TMDB + AniList'), h('option', { value: 'tmdb' }, '只查 TMDB（劇、電影）'), h('option', { value: 'anilist' }, '只查 AniList（動畫）'));
   const results = h('div', { class: 'lk-results' });
   const detail = h('div', { class: 'lk-detail' });
   const go = async () => {
+    if (!q.value.trim()) { put(results, h('div', { class: 'muted' }, '輸入片名再按查詢')); q.focus(); return; }
     results.replaceChildren(h('div', { class: 'muted' }, '查詢中…')); detail.replaceChildren();
     try {
       const { results: rs, errors } = await lookup.search(q.value.trim(), { tmdbKey, source: src.value });
@@ -1527,7 +1612,7 @@ function openLookup(id) {
         const v = info.variants[vi];
         const f = { ...v.fields };
         if (!f.minutes && info.needRuntime && info.tvId) f.minutes = await lookup.seasonRuntime(info.tvId, v.seasonNo, tmdbKey);
-        const cur = store.items.find(x => x.id === id);
+        const cur = getItem(id);
         const keys = ['cover', 'category', 'origin', 'popularity', 'season', 'premiere', 'episodes', 'minutes', 'tags'];
         if (f.zhTitle && f.zhTitle !== cur.title) { f.title = f.zhTitle; keys.push('title'); }
         const rows = keys.filter(k => f[k] != null && f[k] !== '' && !(Array.isArray(f[k]) && !f[k].length)).map(k => {
@@ -1535,7 +1620,7 @@ function openLookup(id) {
           const val = Array.isArray(f[k]) ? f[k].join('、') : f[k];
           const old = Array.isArray(cur[k]) ? cur[k].join('、') : cur[k];
           const same = String(val) === String(old ?? '');
-          return { k, val: f[k], cb: h('input', { type: 'checkbox', checked: k !== 'title' && empty && !same, disabled: same }), show: val, old, same };
+          return { k, val: f[k], cb: h('input', { type: 'checkbox', checked: !same && (draft ? k === 'title' || empty || ui.draftFilled[k] === String(old) : k !== 'title' && empty), disabled: same }), show: val, old, same };
         });
         const table = h('table', { class: 'lk-table' },
           h('tr', {}, h('th', {}, ''), h('th', {}, '欄位'), h('th', {}, '查到的'), h('th', {}, '目前')),
@@ -1550,13 +1635,16 @@ function openLookup(id) {
             h('button', { class: 'btn ghost sm', onclick: () => rows.forEach(r => { if (!r.same) r.cb.checked = true; }) }, '全選（覆蓋現有）'),
             h('button', {
               class: 'btn primary', onclick: () => {
-                const next = { ...store.items.find(x => x.id === id) };
-                for (const r of rows) if (r.cb.checked) next[r.k] = r.val;
+                const next = { ...getItem(id) };
+                if (draft) { delete next.tmdb; delete next.anilist; }
+                for (const r of rows) if (r.cb.checked) { next[r.k] = r.val; if (draft) ui.draftFilled[r.k] = String(r.show); }
                 if (f.tmdb) next.tmdb = f.tmdb;
                 if (f.anilist) next.anilist = f.anilist;
-                store.upsert(next); closeModal(); render(); refreshDrawer(); toast('已寫入');
+                putItem(next); closeModal(); refreshDrawer();
+                if (draft) return toast('已填入，確認後按「儲存」');
+                render(); toast('已寫入'); localizeCover(id);
               },
-            }, '寫入勾選的欄位')));
+            }, draft ? '填入勾選的欄位' : '寫入勾選的欄位')));
       };
       await draw();
     } catch (e) { detail.replaceChildren(h('div', { class: 'note-box err' }, '讀取失敗：' + e.message)); }

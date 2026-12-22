@@ -80,7 +80,8 @@ function fill(el) {
   const cover = el.dataset.cover;
   const img = el.querySelector('img');
   const show = url => { img.src = url; img.onload = () => { el.classList.add('loaded'); applyTint(el, img, cover); }; };
-  if (!/^https?:/i.test(cover)) loadRepoCover(cover).then(show).catch(() => el.classList.add('broken'));
+  if (/^blob:/.test(cover)) show(cover);   // 新增視窗裡還沒上傳的圖
+  else if (!/^https?:/i.test(cover)) loadRepoCover(cover).then(show).catch(() => el.classList.add('broken'));
   else {
     const u = safeHttpUrl(cover);
     if (u) { img.referrerPolicy = 'no-referrer'; img.onerror = () => el.classList.add('broken'); show(u); }

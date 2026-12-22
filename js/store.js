@@ -231,17 +231,20 @@ export class Store {
 
   // ---- 封面圖檔 ----
   async putFile(path, bytes, message) {
-    if (this.mode === 'local') throw new Error('本機測試模式不能上傳');
+    if (this.mode === 'local') { (this.localFiles ||= new Map()).set(path, new Blob([bytes], { type: 'image/webp' })); return; }   // 只留在記憶體
     if (this.readonly) throw new Error('唯讀模式不能上傳');
-    await this.api(`contents/${path}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message, content: b64encodeBytes(bytes) }),
-    });
+    const body = JSON.stringify({ message, content: b64encodeBytes(bytes) });
+    for (let attempt = 0; ; attempt++) {
+      if (this.saving) await this.saving;   // 和存資料錯開，同時寫 GitHub 會衝突
+      try { await this.api(`contents/${path}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body }); return; } catch (e) {
+        if (e.status !== 409 || attempt >= 3) throw e;
+        await new Promise(r => setTimeout(r, 800));
+      }
+    }
   }
 
   async getFileBlob(path) {
-    if (this.mode === 'local') return (await fetch(this.localBase + path)).blob();
+    if (this.mode === 'local') return this.localFiles?.get(path) || (await fetch(this.localBase + path)).blob();
     if (this.mode === 'public') {
       const r = await fetch(`${RAW}/${this.repo}/HEAD/${path.split('/').map(encodeURIComponent).join('/')}`);
       if (!r.ok) throw new Error('圖片 ' + r.status);
