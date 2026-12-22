@@ -204,6 +204,53 @@ export async function englishTitle(it, tmdbKey) {
   return { title: '', sure: false };
 }
 
+// ---------- 由 YouTube 影片標題猜歌名、歌手 ----------
+const NOISE = /official|music\s*video|\bM\/?V\b|lyrics?|audio|visuali[sz]er|remaster|\b4K\b|\bHD\b|full ver|creditless|non-?credit|ノンクレジット|歌詞|動態|高音質|完整版|官方|主題歌|主題曲|片頭|片尾|插曲|テーマ|オープニング|エンディング|\bfrom\b|\bOP\b|\bED\b|\bOST\b|soundtrack|anime|アニメ|sing-along/i;
+const SHOW = /(アニメ|映画|ドラマ|電影|劇場版|動畫|影集|電視劇|anime|movie)\s*$/i;   // 書名號前面是這些字，代表框住的是作品名
+const CUT = /\s*[|｜／│♪]\s*|\s+\/\s+/;
+const STUDIO = /anime|animation|アニメ|アニプレックス|映画|劇場版|warner|crunchyroll|soundtrack|marvel|disney|pictures|movie|動畫|追劇/i;   // 頻道是動畫公司或片商，不是歌手
+const trimBits = t => t.replace(/[(（\[［【〔《][^)）\]］】〕》]*[)）\]］】〕》]/g, m => NOISE.test(m) ? ' ' : m)
+  .replace(/\s*[-–—－]?\s*(official\s*)?(music\s*video|lyrics?\s*video|MUSiC CLiP|audio|video|\bMV\b)\s*[-－]?\s*$/i, '').replace(/\s+/g, ' ').replace(/^[\s\-–—－:：]+|[\s\-–—－:：]+$/g, '').trim();
+const cleanChannel = ch => String(ch || '').replace(/ - Topic$/, '').replace(/VEVO$/, '').replace(/\s*[-－]?\s*(official\s*)?(youtube)?\s*(channel)?\s*$/i, '').replace(/\s*(公式|官方)?(チャンネル|頻道)$/, '').trim();
+export function parseSong(title, channel) {
+  const raw = String(title || '').trim(), ch = cleanChannel(channel);
+  if (/ - Topic$/.test(channel || '')) return { title: raw, artist: ch };   // YouTube Music 自動產生的頻道，標題就是歌名
+  const chArtist = STUDIO.test(ch) ? '' : ch;
+  const clean = x => trimBits(x.replace(/【\s*(MV|PV|OFFICIAL)\s*】/gi, ' ').replace(/[\p{Extended_Pictographic}【】]/gu, ' '));
+  // 歌手「歌名」、「歌名」歌手、"歌名" by 歌手；框住作品名的不算
+  const quoted = [...raw.matchAll(/[「『《“"]([^」』》”"]+)[」』》”"]/g)].map(m => ({ song: m[1].trim(), before: raw.slice(0, m.index), after: raw.slice(m.index + m[0].length) }))
+    .filter(q => !SHOW.test(q.before) && !/\bfrom\s*$/i.test(q.before) && !/[(（][^)）]*$/.test(q.before) && !/^\s*(ノンクレジット|第\d|\d期|主題歌|オープニング|エンディング|OP|ED|\[|公式)/.test(q.after))
+    .map(q => {
+      const lead = clean(q.before.split(CUT).pop().replace(/^.*[」』》：]/, ''));
+      const by = (q.after.match(/^\s*by\s+([^|｜／([（]+)/i) || (!lead && q.after.match(/^\s*[-–—]?\s*([^|｜／#([（]+)/)) || [])[1];
+      const singer = by ? clean(by) : lead;
+      return { song: q.song, singer: singer && !NOISE.test(singer) && !/opening|ending|^第.*[期季]$/i.test(singer) ? singer : '' };
+    });
+  if (quoted.length) {
+    const q = quoted.find(x => x.singer) || quoted[0];
+    return { title: q.song, artist: q.singer || chArtist };
+  }
+  // 歌手 - 歌名
+  const part = raw.split(CUT).find(x => /\s[-–—]\s/.test(x));
+  if (part) {
+    const [left, ...rest] = clean(part).split(/\s+[-–—]\s+/);
+    const song = clean(rest[0] || '');
+    if (song && left) {
+      if (/^(official |main )*(theme|titles?|opening|ending|OP|ED)\b/i.test(song) && !/^main titles/i.test(song)) return { title: `${left} ${song}`, artist: chArtist };
+      if (/opening|ending|\b(OP|ED)\b|^theme of/i.test(left)) return { title: song, artist: chArtist };
+      return { title: song, artist: left };
+    }
+  }
+  return { title: clean(raw.split(CUT)[0]) || raw, artist: chArtist };
+}
+// 用網址查影片標題（YouTube 官方 oEmbed，免金鑰）
+export async function songFromUrl(videoId) {
+  const r = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + videoId), { signal: AbortSignal.timeout(10000) });
+  if (!r.ok) throw new Error(r.status === 404 || r.status === 400 ? '找不到這支影片' : r.status === 401 || r.status === 403 ? '這支影片不公開資訊' : 'YouTube ' + r.status);
+  const j = await r.json();
+  return parseSong(j.title, j.author_name);
+}
+
 // ---------- 對外 ----------
 export async function search(query, { tmdbKey, source }) {
   const jobs = [];

@@ -1457,6 +1457,36 @@ function markStart(itemId, themeId) {
   refreshDrawer();
 }
 
+// 依 YouTube 網址帶入歌名、歌手：只填空白的，或先前自動帶入、還沒被改過的
+const autoSong = new Map();   // themeId → 上次自動帶入的 { title, artist }
+async function fillSong(itemId, themeId, manual) {
+  const find = () => (getItem(itemId)?.themes || []).find(t => t.id === themeId);
+  const url = find()?.url, vid = ytId(url);
+  if (!vid) return;
+  let song;
+  try { song = await lookup.songFromUrl(vid); } catch (e) { toast('歌名沒帶入，請自己填：' + (e.name === 'TimeoutError' ? '連線逾時' : e.message)); return; }
+  const cur = find();
+  if (!cur || cur.url !== url) return;   // 這段時間刪掉或換網址了
+  const old = autoSong.get(themeId) || {}, patch = {};
+  const row = document.querySelector(`.theme-row[data-id="${themeId}"]`);
+  for (const [k, cls] of [['title', '.tt'], ['artist', '.ta']]) {
+    const el = row?.querySelector(cls);
+    if (el && el === document.activeElement && el.value !== (cur[k] || '')) continue;   // 正在打字
+    if (cur[k] && cur[k] !== old[k]) continue;
+    patch[k] = song[k];
+    if (el) el.value = song[k];
+  }
+  autoSong.set(themeId, song);
+  if ((patch.title ?? cur.title) !== cur.title || (patch.artist ?? cur.artist) !== cur.artist) {
+    const it = getItem(itemId);
+    const next = { ...it, themes: it.themes.map(t => t.id === themeId ? { ...t, ...patch } : t) };
+    putItem(next);
+    if (player.itemId === itemId) drawPlayerControls(next);
+    row?.querySelector('.tf')?.remove();
+    toast(song.artist ? '已帶入歌名和歌手，不對可以直接改' : '已帶入歌名，看不出歌手，請自己填');
+  } else if (manual) toast('歌名和歌手都已經有了');
+}
+
 // 抽屜裡的主題曲清單編輯
 function themeEditor(it, d) {
   const now = () => getItem(it.id) || it;
@@ -1468,17 +1498,26 @@ function themeEditor(it, d) {
     if (redraw) refreshDrawer(); else syncPlayer(d, next);
   };
   const upd = (i, patch, redraw) => save((now().themes || []).map((t, j) => j === i ? { ...t, ...patch } : t), redraw);
+  const setUrl = (i, t, el) => {
+    const u = el.value.trim(), cur = (now().themes || [])[i];
+    el.classList.toggle('bad', !!u && !ytId(u));
+    if (!cur || cur.url === u) return;
+    upd(i, { url: u, start: ytStartFromUrl(u) || t.start || 0 }, true);
+    if (ytId(u)) fillSong(it.id, t.id);
+  };
   return h('div', { class: 'themes-edit' },
-    list.map((t, i) => h('div', { class: 'theme-row' },
+    list.map((t, i) => h('div', { class: 'theme-row', dataset: { id: t.id } },
       h('select', { class: 'tk', value: t.kind || '主題曲', onchange: e => upd(i, { kind: e.target.value }) }, THEME_KINDS.map(k => h('option', { value: k }, k))),
       h('input', { type: 'text', class: 'tt', value: t.title || '', placeholder: '歌名', onchange: e => upd(i, { title: e.target.value.trim() }) }),
       h('input', { type: 'text', class: 'ta', value: t.artist || '', placeholder: '歌手', onchange: e => upd(i, { artist: e.target.value.trim() }) }),
       h('button', { type: 'button', class: 'btn icon tx', title: '刪除這首', onclick: () => save((now().themes || []).filter((_, j) => j !== i), true) }, '✕'),
       h('input', {
         type: 'url', class: 'tu' + (t.url && !ytId(t.url) ? ' bad' : ''), value: t.url || '', placeholder: 'YouTube 網址',
-        onchange: e => { const u = e.target.value.trim(); e.target.classList.toggle('bad', !!u && !ytId(u)); upd(i, { url: u, start: ytStartFromUrl(u) || t.start || 0 }, true); },
+        onchange: e => setUrl(i, t, e.target),
+        onpaste: e => { const el = e.target; setTimeout(() => { if (ytId(el.value)) setUrl(i, t, el); }, 0); },   // 貼上就處理，不用等離開欄位
       }),
-      h('label', { class: 'ts', title: '起播時間（分:秒）' }, '從', h('input', { type: 'text', inputmode: 'numeric', value: fmtSec(t.start), onchange: e => upd(i, { start: parseSec(e.target.value) }, true) }), '開始'))),
+      h('label', { class: 'ts', title: '起播時間（分:秒）' }, '從', h('input', { type: 'text', inputmode: 'numeric', value: fmtSec(t.start), onchange: e => upd(i, { start: parseSec(e.target.value) }, true) }), '開始'),
+      ytId(t.url) && !t.title ? h('button', { type: 'button', class: 'btn ghost sm tf', onclick: () => fillSong(it.id, t.id, true) }, '✨ 依網址帶入歌名、歌手') : null)),
     h('div', { class: 'row' },
       h('button', { type: 'button', class: 'btn ghost sm', onclick: () => save([...(now().themes || []), { id: uid(), kind: defaultKind(now()), title: '', artist: '', url: '', start: 0 }], true) }, '＋ 新增主題曲'),
       h('button', { type: 'button', class: 'btn ghost sm', onclick: () => openThemeSearch(it.id) }, '🔍 找主題曲')),
@@ -1521,10 +1560,12 @@ function openThemeSearch(id) {
   let list = [];
   const sortBtns = h('div', { class: 'row yt-sort' });
   const results = h('div', { class: 'yt-results' });
-  const add = (url, title, artist) => {
-    const cur = getItem(id);
-    putItem({ ...cur, themes: [...(cur.themes || []), { id: uid(), kind: kind.value, title: title || '', artist: artist || '', url, start: ytStartFromUrl(url) }] });
+  const add = (url, videoTitle, channel) => {
+    const cur = getItem(id), themeId = uid();
+    const { title, artist } = videoTitle ? lookup.parseSong(videoTitle, channel) : {};
+    putItem({ ...cur, themes: [...(cur.themes || []), { id: themeId, kind: kind.value, title: title || '', artist: artist || '', url, start: ytStartFromUrl(url) }] });
     closeModal(); renderMain(); refreshDrawer(); toast('已加入主題曲');
+    if (!videoTitle) fillSong(id, themeId);
   };
   const decode = s => { const t = document.createElement('textarea'); t.innerHTML = s; return t.value; };
   const drawSort = () => put(sortBtns, h('span', { class: 'muted small' }, '排序'),
@@ -1543,7 +1584,7 @@ function openThemeSearch(id) {
           short(v) ? h('span', { class: 'yt-tag' }, '短片') : null, v.secs > 900 ? h('span', { class: 'yt-tag' }, '合輯') : null)),
       h('div', { class: 'col' },
         h('a', { class: 'btn ghost sm', href: 'https://www.youtube.com/watch?v=' + v.id, target: '_blank', rel: 'noopener' }, '試聽 ↗'),
-        h('button', { class: 'btn primary sm', onclick: () => add('https://www.youtube.com/watch?v=' + v.id, v.title, v.channel.replace(/ - Topic$/, '')) }, '加入')))));
+        h('button', { class: 'btn primary sm', onclick: () => add('https://www.youtube.com/watch?v=' + v.id, v.title, v.channel) }, '加入')))));
   };
   const go = async () => {
     if (!key) { window.open('https://www.youtube.com/results?search_query=' + encodeURIComponent(q.value.trim()), '_blank', 'noopener'); return; }

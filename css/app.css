@@ -523,6 +523,7 @@ textarea.autogrow { resize: vertical; overflow: hidden; min-height: 54px; }
 .themes-edit { display: flex; flex-direction: column; gap: 8px; }
 .theme-row { display: grid; grid-template-columns: 84px minmax(0, 1fr) minmax(0, 1fr) 30px; grid-template-areas: "k t a x" "u u s s"; gap: 6px; padding: 8px; background: var(--panel2); border-radius: 8px; }
 .theme-row .tk { grid-area: k; } .theme-row .tt { grid-area: t; } .theme-row .ta { grid-area: a; } .theme-row .tx { grid-area: x; }
+.theme-row .tf { grid-column: 1 / -1; justify-self: start; }
 .theme-row .tu { grid-area: u; min-width: 0; } .theme-row .tu.bad { border-color: var(--danger); }
 .theme-row .ts { grid-area: s; display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .theme-row .ts input { width: 58px; text-align: center; }
