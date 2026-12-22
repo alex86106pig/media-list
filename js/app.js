@@ -516,7 +516,15 @@ function renderMain() {
   const main = $('#main');
   main.className = 'view-' + ui.view;
   const fn = { table: renderTable, board: renderBoard, gallery: renderGallery, tier: renderTier, timeline: renderTimeline }[ui.view] || renderTable;
+  // 看板重畫後（改狀態、在抽屜編輯）停在原本的捲動位置
+  const old = main.querySelector('.board');
+  const pos = old && ui.view === 'board' ? { by: old.dataset.by, top: old.scrollTop, left: new Map([...old.children].map(r => [r.dataset.group, r.querySelector('.bcards').scrollLeft])) } : null;
   main.replaceChildren(fn());
+  const now = pos && main.querySelector('.board');
+  if (now && now.dataset.by === pos.by) {
+    for (const r of now.children) r.querySelector('.bcards').scrollLeft = pos.left.get(r.dataset.group) || 0;
+    now.scrollTop = pos.top;
+  }
 }
 function renderEmpty(msg) { $('#main').replaceChildren(h('div', { class: 'empty' }, msg)); }
 
@@ -732,29 +740,45 @@ function openFieldPicker(view) {
 }
 
 // ----- 看板（拖曳換狀態） -----
+const boardOpen = new Set();   // 展開成多行的分組
 function renderBoard() {
   const group = ui.boardGroup;
   const groups = opts(group);
   const list = sorted(filtered(), curSort('board'));
   const keys = cardFields('board');
-  const cols = [...groups, ''].map(g => {
-    const items = list.filter(it => (it[group] || '') === g);
-    if (g === '' && !items.length) return null;
-    const col = h('div', { class: 'bcol' + (g ? ' c-' + colorOf(group, g) : ''), dataset: { group: g } },
-      h('div', { class: 'bhead' }, g ? optPill(group, g) : h('b', { class: 'muted' }, '未分類'), h('span', {}, items.length)),
-      h('div', { class: 'bcards' }, items.map(it => boardCard(it, keys, group))));
-    col.addEventListener('dragover', e => { e.preventDefault(); col.classList.add('over'); });
-    col.addEventListener('dragleave', () => col.classList.remove('over'));
-    col.addEventListener('drop', e => {
-      e.preventDefault(); col.classList.remove('over');
+  const dropTo = (el, g) => {
+    el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('over'); });
+    el.addEventListener('dragleave', () => el.classList.remove('over'));
+    el.addEventListener('drop', e => {
+      e.preventDefault(); el.classList.remove('over');
       if (READONLY) return;
       const it = store.items.find(x => x.id === e.dataTransfer.getData('text/plain'));
       if (!it || (it[group] || '') === g) return;
       if (group === 'status') applyStatus(it, g);
       else { store.upsert({ ...it, [group]: g }); renderMain(); }
     });
-    return col;
+    return el;
+  };
+  // 每個分組一橫列，沒有作品的不顯示；拖曳時空的分組會出現在下方，才拖得過去
+  const label = g => g ? optPill(group, g) : h('b', { class: 'muted' }, '未分類');
+  const empties = [];
+  const rows = [...groups, ''].map(g => {
+    const items = list.filter(it => (it[group] || '') === g);
+    if (!items.length) { if (g) empties.push(g); return null; }
+    const key = group + ':' + g;
+    const row = h('div', { class: 'brow' + (g ? ' c-' + colorOf(group, g) : '') + (boardOpen.has(key) ? ' open' : ''), dataset: { group: g } });
+    const more = h('button', { type: 'button', class: 'btn ghost sm bexp', onclick: () => {
+      boardOpen.has(key) ? boardOpen.delete(key) : boardOpen.add(key);
+      more.textContent = row.classList.toggle('open') ? '收合' : '全部展開';
+    } }, boardOpen.has(key) ? '收合' : '全部展開');
+    const cards = h('div', { class: 'bcards' }, items.map(it => boardCard(it, keys, group)));
+    row.append(h('div', { class: 'bhead' }, label(g), h('span', { class: 'bcount' }, items.length), more), cards);
+    // 一列放得下就不需要展開
+    new ResizeObserver(() => { more.hidden = !row.classList.contains('open') && cards.scrollWidth <= cards.clientWidth + 1; }).observe(cards);
+    return dropTo(row, g);
   });
+  const dropBar = empties.length && !READONLY ? h('div', { class: 'bdrop' }, h('span', { class: 'muted' }, '拖到這裡改成'),
+    empties.map(g => dropTo(h('div', { class: 'bdrop-to c-' + colorOf(group, g) }, label(g)), g))) : null;
   const toolbar = h('div', { class: 'view-toolbar' },
     h('span', {}, '分組：'),
     ['status', 'category', 'origin', 'popularity'].map(k => h('button', {
@@ -762,8 +786,8 @@ function renderBoard() {
       onclick: () => { ui.boardGroup = k; LS.set('boardGroup', k); renderMain(); },
     }, LIST_NAMES[k])),
     h('span', { class: 'sep' }), sortBtn('board'), fieldsBtn('board'),
-    READONLY ? null : h('span', { class: 'hint' }, isMobile() ? '用卡片下方的選單換欄' : '拖曳卡片可直接改分組'));
-  return h('div', { class: 'board-view' }, toolbar, h('div', { class: 'board' }, cols));
+    READONLY ? null : h('span', { class: 'hint' }, isMobile() ? '左右滑看更多；用卡片下方的選單換分組' : '拖曳卡片可直接改分組'));
+  return h('div', { class: 'board-view' }, toolbar, list.length ? h('div', { class: 'board', dataset: { by: group } }, rows) : h('div', { class: 'empty' }, '沒有符合的作品'), dropBar);
 }
 
 function boardCard(it, keys, group) {
@@ -776,8 +800,8 @@ function boardCard(it, keys, group) {
   const el = h('div', { class: 'bcard', draggable: READONLY ? null : 'true', onclick: () => openDrawer(it.id) },
     coverEl(it, 'mini'),
     h('div', { class: 'bmeta' }, h('div', { class: 'btitle' }, it.title, musicMark(it)), cardBody(it, keys), READONLY ? null : move));
-  el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', it.id); el.classList.add('dragging'); });
-  el.addEventListener('dragend', () => el.classList.remove('dragging'));
+  el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', it.id); el.classList.add('dragging'); setTimeout(() => el.closest('.board-view')?.classList.add('is-dragging'), 0); });
+  el.addEventListener('dragend', () => { el.classList.remove('dragging'); el.closest('.board-view')?.classList.remove('is-dragging'); });
   return el;
 }
 
