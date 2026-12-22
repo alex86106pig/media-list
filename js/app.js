@@ -1299,7 +1299,7 @@ function viewDrawer(it, d) {
 }
 
 // ---------------- 主題曲 ----------------
-// 每部作品 themes: [{ id, kind, title, artist, url, start }]；用 YouTube 嵌入播放，start = 起播秒數
+// 每部作品 themes: [{ id, kind, title, artist, url, start }]；用 YouTube 或 Spotify 嵌入播放，start = 起播秒數
 const THEME_KINDS = ['片頭曲', '片尾曲', '主題曲', '插曲'];
 function ytId(url) {
   const v = String(url || '').trim();
@@ -1317,6 +1317,10 @@ function ytId(url) {
     return null;
   } catch { return /^[\w-]{11}$/.test(v) ? v : null; }
 }
+// Spotify 單曲：open.spotify.com/track/…（含 /intl-xx/、/embed/）或 spotify:track:…
+const spId = url => (String(url || '').trim().match(/^(?:spotify:track:|(?:https?:\/\/)?open\.spotify\.com\/(?:intl-[\w-]+\/)?(?:embed\/)?track\/)([A-Za-z0-9]{22})(?![A-Za-z0-9])/) || [])[1] || null;
+// 播放來源：'yt:影片' 或 'sp:單曲'，認不出來是 null
+const mediaOf = url => { const y = ytId(url), s = y ? null : spId(url); return y ? 'yt:' + y : s ? 'sp:' + s : null; };
 function ytStartFromUrl(url) {
   try {
     const u = new URL(url); const t = u.searchParams.get('t') || u.searchParams.get('start');
@@ -1329,7 +1333,7 @@ function ytStartFromUrl(url) {
 const fmtSec = sec => { const v = Math.max(0, Math.round(sec || 0)); return Math.floor(v / 60) + ':' + String(v % 60).padStart(2, '0'); };
 const parseSec = v => { const t = String(v || '').trim(); if (!t) return 0; const p = t.split(':').map(Number); return p.some(Number.isNaN) ? 0 : p.reduce((a, b) => a * 60 + b, 0); };
 const themesOf = it => (it.themes || []).filter(t => t && (t.url || t.title));
-const playable = it => (it.themes || []).filter(t => t && ytId(t.url));
+const playable = it => (it.themes || []).filter(t => t && mediaOf(t.url));
 const defaultKind = it => /動畫/.test(it.category || '') ? '片頭曲' : '主題曲';
 const musicMark = it => playable(it).length ? h('span', { class: 'music-mark', title: '有主題曲' }, '🎵') : null;
 
@@ -1385,11 +1389,25 @@ function loadYT() {
   return ytReady;
 }
 
-const player = { itemId: null, themeId: null, videoId: null, yt: null, bar: null, holder: null, chips: null, controls: null, err: null };
+let spReady = null;
+function loadSpotify() {
+  if (spReady) return spReady;
+  spReady = new Promise((resolve, reject) => {
+    window.onSpotifyIframeApiReady = resolve;
+    const sc = h('script', { src: 'https://open.spotify.com/embed/iframe-api/v1' });
+    sc.onerror = () => { spReady = null; sc.remove(); reject(new Error('Spotify 載入失敗')); };
+    document.head.append(sc);
+  });
+  return spReady;
+}
+
+// sp：Spotify 控制器；spState：最近一次回報的 { position, duration }（毫秒）
+const player = { itemId: null, themeId: null, media: null, yt: null, sp: null, spState: null, bar: null, holder: null, chips: null, controls: null, err: null };
 function destroyPlayer() {
   try { if (player.yt && player.yt.destroy) player.yt.destroy(); } catch { /* ignore */ }
+  try { if (player.sp) player.sp.destroy(); } catch { /* ignore */ }
   if (player.bar) player.bar.remove();
-  Object.assign(player, { itemId: null, themeId: null, videoId: null, yt: null, bar: null, holder: null, chips: null, controls: null, err: null });
+  Object.assign(player, { itemId: null, themeId: null, media: null, yt: null, sp: null, spState: null, bar: null, holder: null, chips: null, controls: null, err: null });
 }
 function syncPlayer(d, it) {
   const list = playable(it);
@@ -1400,33 +1418,67 @@ function syncPlayer(d, it) {
     if (player.bar) destroyPlayer();
     cur = list[0];
     buildPlayer(d, it, cur, opening && LS.get('autoplay', true));
-  } else if (ytId(cur.url) !== player.videoId) {
+  } else if (mediaOf(cur.url) !== player.media) {
     playTheme(cur, false);
   }
   drawPlayerControls(it);
 }
 function buildPlayer(d, it, t, autoplay) {
   const target = h('div');
-  player.itemId = it.id; player.themeId = t.id; player.videoId = ytId(t.url); player.err = null;
-  player.holder = h('div', { class: 'yt-holder' }, target);
+  player.itemId = it.id; player.themeId = t.id; player.media = mediaOf(t.url); player.err = null;
+  const isSp = player.media.startsWith('sp:');
+  player.holder = h('div', { class: isSp ? 'sp-holder' : 'yt-holder' }, target);
   player.chips = h('div', { class: 'yt-chips' });
   player.controls = h('div', { class: 'yt-controls' });
-  player.bar = h('div', { class: 'player-bar' }, player.chips, h('div', { class: 'yt-row' }, player.holder, player.controls));
+  player.bar = h('div', { class: 'player-bar' }, player.chips, h('div', { class: isSp ? 'yt-row sp-row' : 'yt-row' }, player.holder, player.controls));
   d.append(player.bar);
+  if (isSp) return startSpotify(target, it);
   loadYT().then(YT => {
     if (!player.holder || !player.holder.contains(target)) return;   // 已經換別部了
     player.yt = new YT.Player(target, {
       // 有 YouTube Premium 的裝置用一般網域，才帶得到登入狀態、不播廣告
-      width: 192, height: 108, videoId: player.videoId, host: LS.get('ytPremium', false) ? 'https://www.youtube.com' : 'https://www.youtube-nocookie.com',
+      width: 192, height: 108, videoId: player.media.slice(3), host: LS.get('ytPremium', false) ? 'https://www.youtube.com' : 'https://www.youtube-nocookie.com',
       playerVars: { start: Math.floor(t.start || 0), autoplay: autoplay ? 1 : 0, playsinline: 1, rel: 0 },
       events: { onError: e => { player.err = e.data; const cur = getItem(player.itemId); if (cur) drawPlayerControls(cur); } },
     });
   }).catch(e => { player.err = e.message; drawPlayerControls(it); });
 }
+// Spotify 不自動播：由程式啟動時，有人回報登入 Premium 也只會播試聽；讓使用者按播放器上的 ▶ 才會是整首
+const SP_PREVIEW_MS = 31000;   // 試聽固定約 30 秒
+const spIsPreview = st => !!st && st.duration > 0 && st.duration <= SP_PREVIEW_MS;
+function startSpotify(target, it) {
+  const { holder, media, themeId } = player;
+  loadSpotify().then(api => {
+    if (player.holder !== holder) return;   // 已經換別首了
+    api.createController(target, { uri: 'spotify:track:' + media.slice(3), width: '100%', height: 152 }, ctl => {
+      if (player.holder !== holder) { try { ctl.destroy(); } catch { /* ignore */ } return; }
+      player.sp = ctl;
+      let begun = false;
+      ctl.addListener('playback_update', e => {
+        if (player.sp !== ctl) return;
+        const was = spIsPreview(player.spState), st = player.spState = e.data;
+        const cur = getItem(it.id) || it;
+        if (spIsPreview(st) !== was) drawPlayerControls(cur);
+        // 第一次開始播整首時跳到起播點；試聽只有一小段，不跳
+        if (!begun && !st.isPaused && !st.isBuffering && st.duration > 0) {
+          begun = true;
+          const start = (cur.themes || []).find(x => x.id === themeId)?.start || 0;
+          if (start && !spIsPreview(st) && st.position < 3000) ctl.seek(start);
+        }
+      });
+    });
+  }).catch(e => { if (player.holder !== holder) return; player.err = e.message; drawPlayerControls(getItem(it.id) || it); });
+}
 function playTheme(t, play = true) {
-  player.themeId = t.id; player.videoId = ytId(t.url); player.err = null;
+  const media = mediaOf(t.url);
+  if (media.startsWith('sp:') || player.media.startsWith('sp:')) {   // 換平台或換 Spotify 單曲：整個重建
+    const d = player.bar.parentNode, it = getItem(player.itemId);
+    destroyPlayer();
+    return buildPlayer(d, it, t, play);
+  }
+  player.themeId = t.id; player.media = media; player.err = null;
   if (!player.yt || !player.yt.loadVideoById) return;
-  const opts = { videoId: player.videoId, startSeconds: Math.floor(t.start || 0) };
+  const opts = { videoId: media.slice(3), startSeconds: Math.floor(t.start || 0) };
   play ? player.yt.loadVideoById(opts) : player.yt.cueVideoById(opts);
 }
 function drawPlayerControls(it) {
@@ -1438,33 +1490,47 @@ function drawPlayerControls(it) {
     class: 'chip' + (t.id === cur.id ? ' on' : ''), title: [t.title, t.artist].filter(Boolean).join(' · '),
     onclick: () => { playTheme(t); drawPlayerControls(getItem(it.id) || it); },
   }, t.kind || '主題曲', t.title ? '：' + t.title.slice(0, 14) : '')) : null);
+  const isSp = player.media.startsWith('sp:'), site = isSp ? 'Spotify' : 'YouTube';
+  const restart = () => {
+    if (isSp) { if (spIsPreview(player.spState)) return toast('現在是 30 秒試聽，不能跳到起播點'); player.sp?.seek(cur.start || 0); }
+    else if (player.yt && player.yt.seekTo) { player.yt.seekTo(cur.start || 0, true); player.yt.playVideo(); }
+  };
   const errMsg = player.err === 101 || player.err === 150 ? '這支影片的上傳者不允許嵌入播放，請到 YouTube 聽。'
-    : player.err ? '播放器載入失敗，可以到 YouTube 聽。' : null;
+    : player.err ? `播放器載入失敗，可以到 ${site} 聽。` : null;
   put(player.controls,
     h('div', { class: 'yt-title' }, h('b', {}, cur.title || cur.kind || '主題曲'), cur.artist ? h('span', { class: 'muted' }, ' · ' + cur.artist) : null),
     errMsg ? h('div', { class: 'yt-err' }, errMsg) : null,
+    isSp && spIsPreview(player.spState) ? h('div', { class: 'muted small' }, '現在是 30 秒試聽；這個瀏覽器登入 Spotify 後才能聽整首。') : null,
     h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'btn ghost sm', title: '回到起播點', onclick: () => { if (player.yt && player.yt.seekTo) { player.yt.seekTo(cur.start || 0, true); player.yt.playVideo(); } } }, `⏮ ${fmtSec(cur.start)}`),
+      h('button', { type: 'button', class: 'btn ghost sm', title: '回到起播點', onclick: restart }, `⏮ ${fmtSec(cur.start)}`),
       READONLY ? null : h('button', { type: 'button', class: 'btn ghost sm', title: '把現在播到的位置存成起播點', onclick: () => markStart(it.id, cur.id) }, '📍 記下目前秒數'),
-      h('a', { class: 'btn ghost sm', href: `https://www.youtube.com/watch?v=${player.videoId}&t=${Math.floor(cur.start || 0)}s`, target: '_blank', rel: 'noopener' }, '到 YouTube ↗')));
+      h('a', { class: 'btn ghost sm', href: isSp ? 'https://open.spotify.com/track/' + player.media.slice(3) : `https://www.youtube.com/watch?v=${player.media.slice(3)}&t=${Math.floor(cur.start || 0)}s`, target: '_blank', rel: 'noopener' }, `到 ${site} ↗`)));
 }
 function markStart(itemId, themeId) {
-  if (!player.yt || !player.yt.getCurrentTime) return toast('播放器還沒準備好');
-  const sec = Math.floor(player.yt.getCurrentTime() || 0);
+  let sec;
+  if (player.sp) {
+    if (!player.spState) return toast('先按播放，播到想要的地方再記');
+    if (spIsPreview(player.spState)) return toast('現在是 30 秒試聽，秒數和整首對不上，請直接填起播時間');
+    sec = Math.floor(player.spState.position / 1000);
+  } else {
+    if (!player.yt || !player.yt.getCurrentTime) return toast('播放器還沒準備好');
+    sec = Math.floor(player.yt.getCurrentTime() || 0);
+  }
   const it = getItem(itemId); if (!it) return;
   putItem({ ...it, themes: (it.themes || []).map(t => t.id === themeId ? { ...t, start: sec } : t) });
   toast(`起播點設為 ${fmtSec(sec)}`);
   refreshDrawer();
 }
 
-// 依 YouTube 網址帶入歌名、歌手：只填空白的，或先前自動帶入、還沒被改過的
+// 依 YouTube／Spotify 網址帶入歌名、歌手：只填空白的，或先前自動帶入、還沒被改過的
 const autoSong = new Map();   // themeId → 上次自動帶入的 { title, artist }
 async function fillSong(itemId, themeId, manual) {
   const find = () => (getItem(itemId)?.themes || []).find(t => t.id === themeId);
-  const url = find()?.url, vid = ytId(url);
-  if (!vid) return;
+  const url = find()?.url, media = mediaOf(url);
+  if (!media) return;
+  const isSp = media.startsWith('sp:');
   let song;
-  try { song = await lookup.songFromUrl(vid); } catch (e) { toast('歌名沒帶入，請自己填：' + (e.name === 'TimeoutError' ? '連線逾時' : e.message)); return; }
+  try { song = await (isSp ? lookup.songFromSpotify : lookup.songFromUrl)(media.slice(3)); } catch (e) { toast('歌名沒帶入，請自己填：' + (e.name === 'TimeoutError' ? '連線逾時' : e.message)); return; }
   const cur = find();
   if (!cur || cur.url !== url) return;   // 這段時間刪掉或換網址了
   const old = autoSong.get(themeId) || {}, patch = {};
@@ -1483,8 +1549,8 @@ async function fillSong(itemId, themeId, manual) {
     putItem(next);
     if (player.itemId === itemId) drawPlayerControls(next);
     row?.querySelector('.tf')?.remove();
-    toast(song.artist ? '已帶入歌名和歌手，不對可以直接改' : '已帶入歌名，看不出歌手，請自己填');
-  } else if (manual) toast('歌名和歌手都已經有了');
+    toast(song.artist ? '已帶入歌名和歌手，不對可以直接改' : isSp ? '已帶入歌名；Spotify 不提供歌手，請自己填' : '已帶入歌名，看不出歌手，請自己填');
+  } else if (manual) toast('沒有新的資料可以帶入');
 }
 
 // 抽屜裡的主題曲清單編輯
@@ -1500,10 +1566,10 @@ function themeEditor(it, d) {
   const upd = (i, patch, redraw) => save((now().themes || []).map((t, j) => j === i ? { ...t, ...patch } : t), redraw);
   const setUrl = (i, t, el) => {
     const u = el.value.trim(), cur = (now().themes || [])[i];
-    el.classList.toggle('bad', !!u && !ytId(u));
+    el.classList.toggle('bad', !!u && !mediaOf(u));
     if (!cur || cur.url === u) return;
     upd(i, { url: u, start: ytStartFromUrl(u) || t.start || 0 }, true);
-    if (ytId(u)) fillSong(it.id, t.id);
+    if (mediaOf(u)) fillSong(it.id, t.id);
   };
   return h('div', { class: 'themes-edit' },
     list.map((t, i) => h('div', { class: 'theme-row', dataset: { id: t.id } },
@@ -1512,12 +1578,12 @@ function themeEditor(it, d) {
       h('input', { type: 'text', class: 'ta', value: t.artist || '', placeholder: '歌手', onchange: e => upd(i, { artist: e.target.value.trim() }) }),
       h('button', { type: 'button', class: 'btn icon tx', title: '刪除這首', onclick: () => save((now().themes || []).filter((_, j) => j !== i), true) }, '✕'),
       h('input', {
-        type: 'url', class: 'tu' + (t.url && !ytId(t.url) ? ' bad' : ''), value: t.url || '', placeholder: 'YouTube 網址',
+        type: 'url', class: 'tu' + (t.url && !mediaOf(t.url) ? ' bad' : ''), value: t.url || '', placeholder: 'YouTube 或 Spotify 單曲網址',
         onchange: e => setUrl(i, t, e.target),
-        onpaste: e => { const el = e.target; setTimeout(() => { if (ytId(el.value)) setUrl(i, t, el); }, 0); },   // 貼上就處理，不用等離開欄位
+        onpaste: e => { const el = e.target; setTimeout(() => { if (mediaOf(el.value)) setUrl(i, t, el); }, 0); },   // 貼上就處理，不用等離開欄位
       }),
       h('label', { class: 'ts', title: '起播時間（分:秒）' }, '從', h('input', { type: 'text', inputmode: 'numeric', value: fmtSec(t.start), onchange: e => upd(i, { start: parseSec(e.target.value) }, true) }), '開始'),
-      ytId(t.url) && !t.title ? h('button', { type: 'button', class: 'btn ghost sm tf', onclick: () => fillSong(it.id, t.id, true) }, '✨ 依網址帶入歌名、歌手') : null)),
+      mediaOf(t.url) && !t.title ? h('button', { type: 'button', class: 'btn ghost sm tf', onclick: () => fillSong(it.id, t.id, true) }, '✨ 依網址帶入歌名、歌手') : null)),
     h('div', { class: 'row' },
       h('button', { type: 'button', class: 'btn ghost sm', onclick: () => save([...(now().themes || []), { id: uid(), kind: defaultKind(now()), title: '', artist: '', url: '', start: 0 }], true) }, '＋ 新增主題曲'),
       h('button', { type: 'button', class: 'btn ghost sm', onclick: () => openThemeSearch(it.id) }, '🔍 找主題曲')),
@@ -1615,14 +1681,15 @@ function openThemeSearch(id) {
       draw();
     } catch (e) { results.replaceChildren(h('div', { class: 'note-box err' }, '搜尋失敗：' + e.message)); }
   };
-  const paste = h('input', { type: 'url', placeholder: '或直接貼上 YouTube 網址' });
+  const paste = h('input', { type: 'url', placeholder: '或直接貼上 YouTube／Spotify 單曲網址' });
   drawSort();
   openModal('找主題曲', h('div', { class: 'theme-search' },
     h('div', { class: 'row' }, kind, q, h('button', { class: 'btn primary', onclick: go }, key ? '搜尋' : '到 YouTube 搜尋 ↗')),
     titleNote, chips,
     key ? sortBtns : h('p', { class: 'muted' }, '還沒設定 YouTube 金鑰，會開 YouTube 搜尋頁；找到後複製網址貼到下面。在 ⚙ 設定填金鑰後可以直接在這裡列出結果，還會顯示觀看數。'),
     results,
-    h('div', { class: 'row' }, paste, h('button', { class: 'btn ghost', onclick: () => { const u = paste.value.trim(); if (!ytId(u)) return toast('看起來不是 YouTube 網址'); add(u, '', ''); } }, '加入'))));
+    h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn ghost sm', onclick: () => window.open('https://open.spotify.com/search/' + encodeURIComponent(q.value.trim()) + '/tracks', '_blank', 'noopener') }, '到 Spotify 搜尋 ↗')),
+    h('div', { class: 'row' }, paste, h('button', { class: 'btn ghost', onclick: () => { const u = paste.value.trim(); if (!mediaOf(u)) return toast('看起來不是 YouTube 或 Spotify 單曲網址'); add(u, '', ''); } }, '加入'))));
   q.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
   if (en) { if (key) go(); return; }
   lookup.englishTitle(it, LS.get('tmdbKey', '')).then(r => {
@@ -1946,7 +2013,7 @@ function openSettings() {
     h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'TMDB 金鑰（只存在這台裝置；資料 repo 是公開的，金鑰不放那裡）'), tmdb),
     h('p', { class: 'muted' }, '到 themoviedb.org 註冊 → Settings → API 申請。沒填也能查動畫（AniList）。'),
     h('h4', {}, '主題曲'),
-    h('label', { class: 'blind-opt' }, autoplay, ' 打開作品時自動播放主題曲（只存在這台裝置；手機瀏覽器可能會擋，要自己按播放）'),
+    h('label', { class: 'blind-opt' }, autoplay, ' 打開作品時自動播放主題曲（只存在這台裝置；手機瀏覽器可能會擋，要自己按播放；Spotify 的歌一律要自己按）'),
     h('label', { class: 'blind-opt' }, ytPremium, ' 我有 YouTube Premium（只存在這台裝置；這個瀏覽器要登入 YouTube，播放主題曲就不會有廣告）'),
     h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'YouTube 金鑰（選填，只存在這台裝置）'), ytKey),
     h('p', { class: 'muted' }, '填了之後「🔍 找主題曲」可以直接列出 YouTube 搜尋結果。申請：Google Cloud Console → 建立專案 → 啟用「YouTube Data API v3」→ 憑證 → 建立 API 金鑰（建議把金鑰限制在這個網站網址）。沒填也能用，會改開 YouTube 搜尋頁。'),

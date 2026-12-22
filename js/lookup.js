@@ -251,6 +251,14 @@ export async function songFromUrl(videoId) {
   return parseSong(j.title, j.author_name);
 }
 
+// Spotify 官方 oEmbed，免金鑰；只給歌名，沒有歌手。偶爾會逾時，失敗再試一次
+export async function songFromSpotify(trackId, retry = true) {
+  const r = await fetch('https://open.spotify.com/oembed?url=' + encodeURIComponent('https://open.spotify.com/track/' + trackId), { signal: AbortSignal.timeout(10000) });
+  if (r.status >= 500 && retry) return songFromSpotify(trackId, false);
+  if (!r.ok) throw new Error(r.status === 404 || r.status === 400 ? '找不到這首歌' : 'Spotify ' + r.status);
+  return { title: (await r.json()).title || '', artist: '' };
+}
+
 // ---------- 對外 ----------
 export async function search(query, { tmdbKey, source }) {
   const jobs = [];
