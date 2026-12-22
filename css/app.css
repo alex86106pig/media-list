@@ -637,3 +637,9 @@ main, .table-wrap, .drawer-body, .modal-body { overscroll-behavior-y: contain; }
 .steam-row:disabled { opacity: .5; cursor: default; }
 .steam-row .muted { white-space: nowrap; }
 .lookup > input[type=search] { width: 100%; }
+label.steam-row { align-items: center; justify-content: flex-start; }
+.steam-row .grow { flex: 1; min-width: 0; }
+.steam-import .steam-lib { max-height: 42vh; }
+.steam-import .row.wrap { flex-wrap: wrap; }
+.steam-import input[type=search] { flex: 1; min-width: 120px; }
+.empty > .row { justify-content: center; }

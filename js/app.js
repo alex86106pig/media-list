@@ -1,6 +1,6 @@
 import { h, debounce, isNum, hours, DEFAULT_TIERS, setTiers, getTiers, tierOf, tierBadge, scoreRing, scoreView, todayISO, premiereKey, ymLabel, uid, safeHttpUrl, COLOR_NAMES, autoColor } from './util.js';
 import { Store } from './store.js';
-import { initCovers, coverEl, imgEl } from './covers.js';
+import { initCovers, coverEl as coverBase, imgEl } from './covers.js';
 import * as lookup from './lookup.js';
 
 const params = new URLSearchParams(location.search);
@@ -231,6 +231,8 @@ const lockTag = (p, text = '已評') => h('span', { class: 'locked', title: `你
 // 時數：影視 = 集數 × 單集分鐘；遊戲 = 遊玩時數
 // 有對應 Steam 資料時用 Steam 的（steam.json，由資料 repo 的 GitHub Actions 更新），除非這款選了手動（steamOff）
 const steamOf = it => (GAME && it.steam && !it.steamOff && steam.games && steam.games[it.steam]) || {};
+// 沒有自己的封面時，直接用 Steam 的
+const coverEl = (it, cls) => coverBase(!it.cover && GAME && steam.games?.[it.steam]?.cover ? { ...it, cover: steam.games[it.steam].cover } : it, cls);
 const hoursOf = it => { if (!GAME) return hours(it); const m = steamOf(it).min; return isNum(m) ? Math.round(m / 6) / 10 : isNum(it.playHours) ? it.playHours : null; };
 const achOf = it => steamOf(it).ach || [it.achDone || 0, it.achTotal];
 const achPct = it => { const [d, n] = achOf(it); return isNum(n) && n > 0 ? Math.min(100, Math.floor(d / n * 100)) : null; };
@@ -299,7 +301,7 @@ function themeSettings() {
 // ---------------- Steam 同步（遊戲頁） ----------------
 // 網頁不能直接讀 Steam：寫入 steam-request.json 觸發資料 repo 的 Actions，完成後讀 steam.json
 let steam = (GAME && LS.get('steamData', null)) || {};
-let steamBusy = false, steamAgain = false, steamReadAt = 0;
+let steamJob = null, steamBusy = false, steamAgain = false, steamReadAt = 0;
 const STEAM_ERR = {
   'no-key': '還沒設定 Steam 金鑰，只更新了名稱、封面等資料；時數和成就要到資料 repo 的 Secrets 加上 STEAM_API_KEY 和 STEAM_ID',
   'bad-key': 'Steam 金鑰無效，請檢查 Secrets 的 STEAM_API_KEY',
@@ -325,22 +327,26 @@ async function loadSteam() {
 // 從 Steam 新增的遊戲：第一次拿到資料時補上空白欄位，之後你改過的都不會動
 function fillFromSteam() {
   if (READONLY) return;
+  const out = [];
   for (const it of store.items.filter(x => x.steam && x.steamFill && steam.games?.[x.steam]?.name)) {
     const s = steam.games[it.steam], next = { ...it };
     if (it.steamFill === it.title || !it.title) next.title = s.name;
     if (s.nameEn) next.nameEn = s.nameEn;
     for (const k of ['developer', 'released']) if (!it[k] && s[k]) next[k] = s[k];
     if (!(it.tags || []).length) next.tags = [...new Set((s.tags || []).map(t => STEAM_TAGS[t] || t))].filter(t => opts('tags').includes(t)).slice(0, 5);
-    if (!it.cover && s.cover) next.cover = s.cover;
+    if (!it.status && s.ach && s.ach[0] === s.ach[1] && opts('status').includes('全成就')) next.status = '全成就';
     delete next.steamFill;
-    store.upsert(next);
-    if (next.cover !== it.cover) localizeCover(it.id);
+    out.push(next);
   }
+  store.upsertMany(out, out.length === 1 ? out[0].title : `補上 ${out.length} 款遊戲的 Steam 資料`);
 }
 async function requestSteam() {
   if (READONLY) return;
   if (LOCAL_MODE) return toast('本機測試模式不會更新 Steam');
-  if (steamBusy) { steamAgain = true; return; }
+  if (steamBusy) { steamAgain = true; return steamJob; }
+  return (steamJob = runSteam());
+}
+async function runSteam() {
   steamBusy = true; drawSteamBtn();
   let msg = '';
   try {
@@ -362,7 +368,7 @@ async function requestSteam() {
   } catch (e) { msg = 'Steam 更新失敗：' + e.message; }
   steamBusy = false; drawSteamBtn();
   toast(msg, 5000);
-  if (steamAgain) { steamAgain = false; requestSteam(); }
+  if (steamAgain) { steamAgain = false; await requestSteam(); }
 }
 const steamInfo = () => steam.syncedAt ? `Steam ${agoText(steam.syncedAt)}更新` : 'Steam 還沒更新過';
 function steamBtn() {
@@ -776,7 +782,8 @@ function renderMain() {
   // 看板重畫後（改狀態、在抽屜編輯）停在原本的捲動位置
   const old = main.querySelector('.board');
   const pos = old && ui.view === 'board' ? { by: old.dataset.by, top: old.scrollTop, left: new Map([...old.children].map(r => [r.dataset.group, r.querySelector('.bcards').scrollLeft])), seen: boardSeen(old) } : null;
-  main.replaceChildren(fn());
+  const empty = GAME && !READONLY && !store.items.length;
+  main.replaceChildren(empty ? h('div', { class: 'empty' }, h('p', {}, '還沒有遊戲。'), h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: openSteamImport }, '從 Steam 批次匯入'), h('button', { class: 'btn ghost', onclick: openAdd }, '＋ 新增一款'))) : fn());
   const now = pos && main.querySelector('.board');
   if (now && now.dataset.by === pos.by) {
     for (const r of now.children) r.querySelector('.bcards').scrollLeft = pos.left.get(r.dataset.group) || 0;
@@ -2051,8 +2058,80 @@ function openSteam(id) {
   q.addEventListener('input', debounce(drawLib, 120)); if (lib.length) drawLib();
   openModal('從 Steam 帶入', h('div', { class: 'lookup' },
     lib.length ? [q, list, h('p', {}, '不在遊戲庫的，貼上 Steam 商店網址：')] : h('p', {}, '貼上遊戲的 Steam 商店網址。想直接從遊戲庫挑，可以在 ⚙ 設定打開「遊戲庫清單」。'),
+    isDraft(id) ? h('p', {}, h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { if (closeDrawer() !== false) openSteamImport(); } }, '一次匯入很多款…')) : null,
     h('div', { class: 'row steam-url' }, url, h('button', { type: 'button', class: 'btn ghost', onclick: find }, '到 Steam 搜尋 ↗')), out));
   (lib.length ? q : url).focus(); if (it.steam) check();
+}
+
+// 批次匯入：從遊戲庫勾選，一次寫進清單；名稱以外的資料等下一次 Steam 更新補上
+function openSteamImport() {
+  if (READONLY) return;
+  const body = h('div', { class: 'steam-import' });
+  const alive = () => body.isConnected;
+  const reload = async () => {
+    put(body, h('p', {}, '讀取遊戲庫中，大約 1 分鐘，請不要關掉這個視窗…'));
+    if (!store.settings.steamLibrary) store.setSettings({ steamLibrary: true });
+    await requestSteam();
+    if (alive()) draw(true);
+  };
+  const draw = tried => {
+    if (!(steam.library || []).length) {
+      return put(body,
+        tried ? h('div', { class: 'note-box err' }, steam.error ? STEAM_ERR[steam.error] || steam.error : '沒有讀到遊戲庫，請稍後再試。') : null,
+        h('p', {}, '要先讀取你的 Steam 遊戲庫清單。'),
+        h('p', { class: 'muted' }, '讀取後，你擁有的遊戲和時數會寫進公開的資料 repo，任何人都看得到，之後刪掉也還留在歷史紀錄。不想公開的遊戲，請先把 Steam 編號加進 Secrets 的 STEAM_EXCLUDE（多個用逗號分開）。'),
+        h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn primary', onclick: reload }, tried ? '再試一次' : '公開並讀取遊戲庫')));
+    }
+    const used = new Set(store.items.map(x => x.steam).filter(Boolean));
+    const all = steam.library.filter(([a]) => !used.has(a));
+    const picked = new Set();
+    const st = opts('status');
+    const min = h('select', { 'aria-label': '最少時數' }, [['0', '全部'], ['1', '玩過的'], ['60', '1 小時以上'], ['300', '5 小時以上'], ['600', '10 小時以上']].map(([v, l]) => h('option', { value: v }, l)));
+    min.value = '1';
+    const q = h('input', { type: 'search', placeholder: '搜尋名稱', 'aria-label': '搜尋名稱' });
+    const statusSel = (label, val) => h('select', { 'aria-label': label, value: st.includes(val) ? val : '' }, h('option', { value: '' }, '不填'), st.map(s => h('option', { value: s }, s)));
+    const played = statusSel('玩過的狀態', ''), fresh = statusSel('沒玩過的狀態', WISH);
+    const list = h('div', { class: 'steam-lib' });
+    const go = h('button', { type: 'button', class: 'btn primary' });
+    const count = () => { go.textContent = `匯入 ${picked.size} 款`; go.disabled = !picked.size; };
+    const shown = () => { const w = q.value.trim().toLowerCase(), m = Number(min.value); return all.filter(([, n, t]) => t >= m && n.toLowerCase().includes(w)); };
+    const rows = () => {
+      const s = shown();
+      put(list, s.length ? s.map(([a, n, t]) => h('label', { class: 'steam-row' },
+        h('input', { type: 'checkbox', checked: picked.has(a), onchange: e => { e.target.checked ? picked.add(a) : picked.delete(a); count(); } }),
+        h('span', { class: 'grow' }, n), h('span', { class: 'muted' }, t ? `${Math.round(t / 6) / 10} 小時` : '沒玩過'))) : h('p', { class: 'muted' }, all.length ? '沒有符合的遊戲' : '遊戲庫的遊戲都已經在清單裡了'));
+      count();
+    };
+    // 換時數條件＝重新勾選符合的；搜尋只影響顯示
+    const pickByMin = () => { picked.clear(); all.filter(x => x[2] >= Number(min.value)).forEach(x => picked.add(x[0])); rows(); };
+    min.onchange = pickByMin;
+    q.addEventListener('input', debounce(rows, 120));
+    go.onclick = () => {
+      const now = new Date().toISOString(), steamPf = opts('platform').includes('Steam');
+      const add = all.filter(([a]) => picked.has(a)).map(([a, n, t]) => {
+        const s = t ? played.value : fresh.value;
+        return { id: uid(), title: n, steam: a, steamFill: n, createdAt: now, tags: [], ...(steamPf && { platform: 'Steam' }), ...(s && { status: s }) };
+      });
+      store.upsertMany(add, `從 Steam 匯入 ${add.length} 款遊戲`);
+      render(); requestSteam();
+      put(body, h('p', {}, h('b', {}, `已匯入 ${add.length} 款。`), '封面、類型、開發商、成就大約 1 分鐘後補上，可以關掉這個視窗。'),
+        h('div', { class: 'row end' },
+          h('button', { type: 'button', class: 'btn ghost', onclick: () => { store.removeMany(add.map(x => x.id), `復原匯入 ${add.length} 款遊戲`); render(); draw(); } }, '復原這次匯入'),
+          h('button', { type: 'button', class: 'btn primary', onclick: closeModal }, '完成')));
+    };
+    put(body,
+      h('p', { class: 'muted' }, `遊戲庫 ${steam.library.length} 款，還沒加入的 ${all.length} 款。匯入後在清單裡的時數和成就都會公開。`),
+      h('div', { class: 'row wrap' }, '勾選', min, q,
+        h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { shown().forEach(x => picked.add(x[0])); rows(); } }, '全選'),
+        h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { shown().forEach(x => picked.delete(x[0])); rows(); } }, '全不選')),
+      list,
+      h('div', { class: 'row wrap' }, '狀態：玩過的', played, '沒玩過的', fresh),
+      h('p', { class: 'muted small' }, 'Steam 沒有「是否破關」的紀錄，玩過的預設不填，之後再到看板分類。不填的遊戲如果成就全部解鎖，會自動標成「全成就」。'),
+      h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn ghost', onclick: reload }, '↻ 重新讀取遊戲庫'), go));
+    pickByMin();
+  };
+  openModal('從 Steam 批次匯入', body);
+  draw();
 }
 
 function openLookup(id) {
@@ -2305,6 +2384,7 @@ function openSettings() {
     GAME ? [h('h4', {}, 'Steam'),
       h('p', {}, steamInfo(), steam.error ? h('span', { class: 'yt-err' }, ' ⚠ ' + (STEAM_ERR[steam.error] || steam.error)) : ''),
       h('p', { class: 'muted' }, '時數和成就每 6 小時自動更新，也可以按篩選列的「↻ Steam」立即更新。金鑰放在資料 repo 的 Settings → Secrets and variables → Actions（STEAM_API_KEY、STEAM_ID），不要填在這裡。'),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn ghost sm', onclick: openSteamImport }, '從 Steam 批次匯入…')),
       h('label', { class: 'blind-opt' }, steamLib, ' 遊戲庫清單：新增遊戲時可以直接從我的遊戲庫挑'),
       h('p', { class: 'muted' }, '打開後，你擁有的遊戲和時數會寫進公開的資料 repo，任何人都看得到，之後關掉也還留在歷史紀錄。不想公開的遊戲，請先把 Steam 編號加進 Secrets 的 STEAM_EXCLUDE（多個用逗號分開）再打開。')] : [h('h4', {}, '自動查詢'),
     h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'TMDB 金鑰（只存在這台裝置；資料 repo 是公開的，金鑰不放那裡）'), tmdb),

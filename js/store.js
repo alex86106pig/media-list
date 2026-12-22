@@ -163,6 +163,25 @@ export class Store {
     this.scheduleSave(item.title);
   }
 
+  // 一次寫入／刪除很多筆，只存一次
+  upsertMany(items, label) {
+    const at = new Map(this.data.items.map((x, i) => [x.id, i])), now = new Date().toISOString();
+    for (const it of items) {
+      it.updatedAt = now;
+      if (at.has(it.id)) this.data.items[at.get(it.id)] = it; else { at.set(it.id, this.data.items.length); this.data.items.push(it); }
+      delete this.data.deleted[it.id];
+      this.changed.add(it.id);
+    }
+    if (items.length) this.scheduleSave(label);
+  }
+
+  removeMany(ids, label) {
+    const set = new Set(ids), now = new Date().toISOString();
+    this.data.items = this.data.items.filter(x => !set.has(x.id));
+    for (const id of set) { this.data.deleted[id] = now; this.changed.add(id); }
+    if (set.size) this.scheduleSave(label);
+  }
+
   remove(id) {
     const it = this.data.items.find(x => x.id === id);
     this.data.items = this.data.items.filter(x => x.id !== id);
