@@ -355,10 +355,13 @@ function fillFromSteam() {
 // 第一次匯入之後：遊戲庫裡新達到時數的遊戲自動加進來。匯入時沒勾的、從清單刪掉的（steamSkip）不會再加
 const steamMinHours = () => { const v = store.settings.steamMinHours; return isNum(v) ? v : 2; };
 const steamEnough = () => (steam.library || []).filter(x => x[2] >= steamMinHours() * 60);
+// 匯入過一次就把批次匯入收到設定最下面
+const steamImported = () => store.settings.steamAuto !== undefined;
 const steamItem = ([appid, name], status) => {
   const pf = aliasOf('platform', 'PC');
-  // id 用 Steam 編號，兩台裝置同時加入也不會重複
-  return { id: 'steam-' + appid, title: name, steam: appid, steamFill: name, createdAt: new Date().toISOString(), tags: [], ...(opts('platform').includes(pf) && { platform: pf }), ...(status && { status }) };
+  // id 用 Steam 編號，兩台裝置同時加入也不會重複；已經有這個 id（那筆後來改連到別款遊戲）就換新的，不能蓋掉它
+  const id = 'steam-' + appid;
+  return { id: getItem(id) ? uid() : id, title: name, steam: appid, steamFill: name, createdAt: new Date().toISOString(), tags: [], ...(opts('platform').includes(pf) && { platform: pf }), ...(status && { status }) };
 };
 function autoAddSteam() {
   if (READONLY || !store.settings.steamAuto) return;
@@ -2091,7 +2094,7 @@ function openSteam(id) {
   q.addEventListener('input', debounce(drawLib, 120)); if (lib.length) drawLib();
   openModal('從 Steam 帶入', h('div', { class: 'lookup' },
     lib.length ? [q, list, h('p', {}, '不在遊戲庫的，貼上 Steam 商店網址：')] : h('p', {}, '貼上遊戲的 Steam 商店網址。想直接從遊戲庫挑，可以在 ⚙ 設定打開「遊戲庫清單」。'),
-    isDraft(id) ? h('p', {}, h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { if (closeDrawer() !== false) openSteamImport(); } }, '一次匯入很多款…')) : null,
+    isDraft(id) && !steamImported() ? h('p', {}, h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { if (closeDrawer() !== false) openSteamImport(); } }, '一次匯入很多款…')) : null,
     h('div', { class: 'row steam-url' }, url, h('button', { type: 'button', class: 'btn ghost', onclick: find }, '到 Steam 搜尋 ↗')), out));
   (lib.length ? q : url).focus(); if (it.steam) check();
 }
@@ -2472,11 +2475,12 @@ function openSettings() {
     GAME ? [h('h4', {}, 'Steam'),
       h('p', {}, steamInfo(), steam.error ? h('span', { class: 'yt-err' }, ' ⚠ ' + (STEAM_ERR[steam.error] || steam.error)) : ''),
       h('p', { class: 'muted' }, '時數和成就每 6 小時自動更新，也可以按篩選列的「↻ Steam」立即更新。金鑰放在資料 repo 的 Settings → Secrets and variables → Actions（STEAM_API_KEY、STEAM_ID），不要填在這裡。'),
-      h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn ghost sm', onclick: openSteamImport }, '從 Steam 批次匯入…')),
+      steamImported() ? null : h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn ghost sm', onclick: openSteamImport }, '從 Steam 批次匯入…')),
       h('label', { class: 'blind-opt' }, steamLib, ' 遊戲庫清單：新增遊戲時可以直接從我的遊戲庫挑'),
       h('label', { class: 'blind-opt' }, steamAuto, ' 自動加入新遊戲：玩到下面的時數就加進清單（匯入時沒勾的、刪掉的不會再加）'),
       h('label', { class: 'blind-opt' }, '只抓玩過 ', steamMin, ' 小時以上的遊戲'),
-      h('p', { class: 'muted' }, '遊戲庫清單打開後，達到時數的遊戲名稱和時數會寫進公開的資料 repo，任何人都看得到，之後關掉也還留在歷史紀錄。自動加入需要這份清單。不想公開的遊戲，請先把 Steam 編號加進 Secrets 的 STEAM_EXCLUDE（多個用逗號分開）再打開。')] : [h('h4', {}, '自動查詢'),
+      h('p', { class: 'muted' }, '遊戲庫清單打開後，達到時數的遊戲名稱和時數會寫進公開的資料 repo，任何人都看得到，之後關掉也還留在歷史紀錄。自動加入需要這份清單。不想公開的遊戲，請先把 Steam 編號加進 Secrets 的 STEAM_EXCLUDE（多個用逗號分開）再打開。'),
+      steamImported() ? h('p', { class: 'small' }, h('a', { href: '#', class: 'muted', onclick: e => { e.preventDefault(); openSteamImport(); } }, '再次批次匯入（只會列出還沒加入的遊戲）')) : null] : [h('h4', {}, '自動查詢'),
     h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'TMDB 金鑰（只存在這台裝置；資料 repo 是公開的，金鑰不放那裡）'), tmdb),
     h('p', { class: 'muted' }, '到 themoviedb.org 註冊 → Settings → API 申請。沒填也能查動畫（AniList）。')],
     h('h4', {}, '主題曲'),
