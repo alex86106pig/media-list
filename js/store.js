@@ -164,10 +164,11 @@ export class Store {
   }
 
   // 一次寫入／刪除很多筆，只存一次
-  upsertMany(items, label) {
+  // touch: false 不改更新時間（例如選項改名），才不會打亂「最近更新」的排序
+  upsertMany(items, label, { touch = true } = {}) {
     const at = new Map(this.data.items.map((x, i) => [x.id, i])), now = new Date().toISOString();
     for (const it of items) {
-      it.updatedAt = now;
+      if (touch || !it.updatedAt) it.updatedAt = now;
       if (at.has(it.id)) this.data.items[at.get(it.id)] = it; else { at.set(it.id, this.data.items.length); this.data.items.push(it); }
       delete this.data.deleted[it.id];
       this.changed.add(it.id);

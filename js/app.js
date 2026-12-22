@@ -12,8 +12,8 @@ const T = GAME
 
 // ---------------- 預設選項（影視沿用 Notion） ----------------
 const DEFAULT_OPTIONS = GAME ? {
-  status: ['超想玩', '想玩', '遊玩中', '暫停中', '棄坑中', '已破關', '全成就'],
-  platform: ['Steam', 'Switch', 'PlayStation', 'Xbox', 'PC', '手機'],
+  status: ['想玩', '遊玩中', '玩過', '已破關', '全成就'],
+  platform: ['PC', '手機', '家機'],
   tags: ['動作', '角色扮演', '冒險', '射擊', '策略', '模擬', '解謎', '平台跳躍', '類魂', 'Roguelike', '沙盒', '生存', '恐怖', '劇情', '獨立', '多人', '合作', '運動', '競速', '音樂', '卡牌', '休閒'],
 } : {
   status: ['超想看', '想看', '考慮看', '想推坑', '觀看中', '棄坑中', '已看完'],
@@ -24,10 +24,11 @@ const DEFAULT_OPTIONS = GAME ? {
 };
 const LIST_NAMES = GAME ? { status: '狀態', platform: '平台', tags: '類型' } : { status: '狀態', category: '類別', origin: '產地', popularity: '熱度', tags: '標籤' };
 const SELECT_KEYS = Object.keys(LIST_NAMES).filter(k => k !== 'tags');   // 單選欄位
-const GAME_COLORS = { status: { 超想玩: 'red', 想玩: 'blue', 遊玩中: 'yellow', 暫停中: 'gray', 棄坑中: 'purple', 已破關: 'green', 全成就: 'orange' }, platform: { Steam: 'blue', Switch: 'red', PlayStation: 'purple', Xbox: 'green', PC: 'gray', 手機: 'orange' } };
+const GAME_COLORS = { status: { 想玩: 'blue', 遊玩中: 'yellow', 玩過: 'purple', 已破關: 'green', 全成就: 'orange' }, platform: { PC: 'blue', 手機: 'green', 家機: 'red' } };
 const DONE = GAME ? ['已破關', '全成就'] : ['已看完'];
 const DOING = GAME ? '遊玩中' : '觀看中';
 const WISH = GAME ? '想玩' : '想看';
+const PLAYED = '玩過', FULL = '全成就';
 const MOVIE_CATS = ['電影', '動畫電影'];
 const PERSON_KEYS = GAME ? ['xu'] : ['xu', 'zhu'];   // 遊戲頁只有一個人的評分
 const DEFAULT_PERSON = { xu: '許', zhu: '朱' };
@@ -222,7 +223,7 @@ function isHidden(it, key) {
   return !peekSet.has(it.id);
 }
 // 待評分：我還沒評，且已看完或對方已經評了
-const isTodo = it => { const m = me(); if (!m || isNum(it[m + 'Score'])) return false; return DONE.includes(it.status) || PERSON_KEYS.some(k => k !== m && isNum(it[k + 'Score'])); };
+const isTodo = it => { const m = me(); if (!m || isNum(it[m + 'Score'])) return false; return canRate(it.status) || PERSON_KEYS.some(k => k !== m && isNum(it[k + 'Score'])); };
 function peek(id) { peekSet.add(id); LS.set('peek', [...peekSet]); }
 const ownerOf = k => PERSON_KEYS.find(p => k.startsWith(p));
 const orderedPeople = () => { const m = me(); return m ? [person(m), ...people().filter(p => p.key !== m)] : people(); };
@@ -238,6 +239,15 @@ const achOf = it => steamOf(it).ach || [it.achDone || 0, it.achTotal];
 const achPct = it => { const [d, n] = achOf(it); return isNum(n) && n > 0 ? Math.min(100, Math.floor(d / n * 100)) : null; };
 const achText = it => achPct(it) == null ? '' : `${achOf(it)[0]}/${achOf(it)[1]}（${achPct(it)}%）`;
 const achView = it => achPct(it) == null ? null : h('span', { class: 'ach' + (achPct(it) === 100 ? ' full' : ''), title: `成就 ${achText(it)}` }, '🏆 ', achText(it), h('i', { style: { '--p': achPct(it) + '%' } }));
+
+// 選項改名後，程式裡寫死的原名（例如「已看完」會自動填日期、自動查詢帶入的類別）要對到新名字
+const aliasMap = list => (store && store.settings.optionAlias && store.settings.optionAlias[list]) || {};
+const aliasOf = (list, v) => aliasMap(list)[v] ?? v;
+const origOf = (list, v) => Object.keys(aliasMap(list)).find(k => aliasMap(list)[k] === v) ?? v;
+const isDone = s => DONE.some(d => aliasOf('status', d) === s);
+// 可以評分了：看完／破關的，遊戲還包含「玩過」
+const canRate = s => isDone(s) || (GAME && !!s && s === aliasOf('status', PLAYED));
+const isMovieCat = c => MOVIE_CATS.some(m => aliasOf('category', m) === c);
 
 // 顏色
 const colorOf = (list, v) => (store.settings.optionColors && store.settings.optionColors[list] && store.settings.optionColors[list][v]) || (GAME && GAME_COLORS[list] && GAME_COLORS[list][v]) || autoColor(v);
@@ -319,6 +329,7 @@ async function loadSteam() {
   const changed = JSON.stringify(d) !== JSON.stringify(steam);
   steam = d; LS.set('steamData', d);
   fillFromSteam();
+  autoAddSteam();
   drawSteamBtn();
   if (!changed) return;
   renderMain(); updateCount();
@@ -333,12 +344,32 @@ function fillFromSteam() {
     if (it.steamFill === it.title || !it.title) next.title = s.name;
     if (s.nameEn) next.nameEn = s.nameEn;
     for (const k of ['developer', 'released']) if (!it[k] && s[k]) next[k] = s[k];
-    if (!(it.tags || []).length) next.tags = [...new Set((s.tags || []).map(t => STEAM_TAGS[t] || t))].filter(t => opts('tags').includes(t)).slice(0, 5);
-    if (!it.status && s.ach && s.ach[0] === s.ach[1] && opts('status').includes('全成就')) next.status = '全成就';
+    if (!(it.tags || []).length) next.tags = [...new Set((s.tags || []).map(t => aliasOf('tags', STEAM_TAGS[t] || t)))].filter(t => opts('tags').includes(t)).slice(0, 5);
+    const full = aliasOf('status', FULL);
+    if ((!it.status || it.status === aliasOf('status', PLAYED)) && s.ach && s.ach[0] === s.ach[1] && opts('status').includes(full)) next.status = full;
     delete next.steamFill;
     out.push(next);
   }
   store.upsertMany(out, out.length === 1 ? out[0].title : `補上 ${out.length} 款遊戲的 Steam 資料`);
+}
+// 第一次匯入之後：遊戲庫裡新達到時數的遊戲自動加進來。匯入時沒勾的、從清單刪掉的（steamSkip）不會再加
+const steamMinHours = () => { const v = store.settings.steamMinHours; return isNum(v) ? v : 2; };
+const steamEnough = () => (steam.library || []).filter(x => x[2] >= steamMinHours() * 60);
+const steamItem = ([appid, name], status) => {
+  const pf = aliasOf('platform', 'PC');
+  // id 用 Steam 編號，兩台裝置同時加入也不會重複
+  return { id: 'steam-' + appid, title: name, steam: appid, steamFill: name, createdAt: new Date().toISOString(), tags: [], ...(opts('platform').includes(pf) && { platform: pf }), ...(status && { status }) };
+};
+function autoAddSteam() {
+  if (READONLY || !store.settings.steamAuto) return;
+  const no = new Set([...store.items.map(x => x.steam), ...(store.settings.steamSkip || [])]);
+  const st = aliasOf('status', PLAYED);
+  const add = steamEnough().filter(([a]) => !no.has(a)).map(x => steamItem(x, opts('status').includes(st) ? st : ''));
+  if (!add.length) return;
+  store.upsertMany(add, `自動加入 ${add.length} 款 Steam 遊戲`);
+  render();
+  toast(`自動加入 ${add.length} 款新玩超過 ${steamMinHours()} 小時的遊戲`, 5000);
+  requestSteam();
 }
 async function requestSteam() {
   if (READONLY) return;
@@ -507,7 +538,7 @@ async function boot() {
     else toast('讀取失敗，顯示上次的快取資料');
   }
   window.addEventListener('focus', debounce(() => store.refreshIfChanged().then(c => c && toast('已載入對方的更新')).catch(() => {}), 500));
-  if (GAME) window.addEventListener('focus', () => { if (!steamBusy && Date.now() - steamReadAt > 5 * 60000) loadSteam().catch(() => {}); });
+  if (GAME) window.addEventListener('focus', () => { if (!steamBusy && Date.now() - steamReadAt > 5 * 60000) store.refreshIfChanged().catch(() => {}).then(loadSteam).catch(() => {}); });
   window.addEventListener('beforeunload', e => { if (draftDirty()) { e.preventDefault(); e.returnValue = ''; } });
   window.addEventListener('beforeunload', e => { if (store.changed.size || store.settingsChanged) { store.save(); e.preventDefault(); e.returnValue = ''; } });
 }
@@ -672,6 +703,7 @@ function renderFilters() {
   // 狀態、類別、產地、標籤都可複選：按鈕＋下拉勾選清單，顏色用該選項的顏色
   const multi = (key, name, listKey) => {
     const list = opts(listKey);
+    if (f[key].some(v => !list.includes(v))) { f[key] = f[key].filter(v => list.includes(v)); LS.set('filter', f); }   // 選項被改名或刪掉了
     const pill = v => h('span', { class: 'pill c-' + colorOf(listKey, v) }, v);
     const apply = () => { LS.set('filter', f); renderMain(); updateCount(); drawBtn(); };
     const btn = h('button', { type: 'button', class: 'fsel fdd-btn', onclick: e => {
@@ -694,7 +726,8 @@ function renderFilters() {
       key === 'tag' ? h('label', { class: 'fdd-opt fdd-all' }, h('input', { type: 'checkbox', checked: !!f.tagAll, onchange: e => { f.tagAll = e.target.checked; apply(); } }), '要同時符合勾選的' + LIST_NAMES.tags) : null,
       h('div', { class: 'fdd-list' + (list.length > 10 ? ' two' : '') }, list.map(v => h('label', { class: 'fdd-opt' },
         h('input', { type: 'checkbox', checked: f[key].includes(v), onchange: e => { f[key] = e.target.checked ? [...f[key], v] : f[key].filter(x => x !== v); apply(); } }), pill(v)))),
-      h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { f[key] = []; save(); } }, '清除' + name));
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { f[key] = []; save(); } }, '清除' + name),
+        READONLY ? null : h('button', { type: 'button', class: 'btn ghost sm', onclick: () => openOptions(listKey) }, `✎ 編輯${name}`)));
     drawBtn();
     return h('div', { class: 'fdd' }, btn, panel);
   };
@@ -707,7 +740,7 @@ function renderFilters() {
   const m = me();
   const todoN = m ? store.items.filter(isTodo).length : 0;
   const todo = m ? h('button', {
-    class: 'chip todo' + (f.todo ? ' on' : ''), title: GAME ? '已完成但還沒評分' : '已看完或對方已評、但我還沒評分',
+    class: 'chip todo' + (f.todo ? ' on' : ''), title: GAME ? '玩過但還沒評分' : '已看完或對方已評、但我還沒評分',
     onclick: () => { f.todo = !f.todo; save(); },
   }, `✍ ${pname(m)}待評分 ${todoN}`) : null;
   // 手機上：搜尋 + 「篩選」按鈕常駐，其餘收進 .fmore，點按鈕才展開
@@ -949,7 +982,7 @@ function tableRow(it, cols, tpl, top) {
         class: 'status-sel c-' + (it.status ? colorOf('status', it.status) : 'default'), value: it.status || '',
         onclick: e => e.stopPropagation(),
         onchange: e => { e.stopPropagation(); applyStatus(it, e.target.value); },
-      }, h('option', { value: '' }, '—'), opts('status').map(s => h('option', { value: s }, s)));
+      }, h('option', { value: '' }, '—'), opts('status').map(s => h('option', { value: s }, s)), it.status && !opts('status').includes(it.status) ? h('option', { value: it.status }, it.status) : null);
       case 'category': case 'origin': case 'popularity': case 'platform': return optPill(c.key, it[c.key]) || '';
       case 'ach': return achView(it) || '';
       case 'tags': return h('span', { class: 'tags' }, (it.tags || []).map(t => optPill('tags', t)));
@@ -1098,7 +1131,8 @@ function renderBoard() {
   // 每個分組一橫列，沒有作品的不顯示；拖曳時空的分組會出現在下方，才拖得過去
   const label = g => g ? optPill(group, g) : h('b', { class: 'muted' }, '未分類');
   const empties = [];
-  const rows = [...groups, ''].map(g => {
+  const extra = [...new Set(list.map(it => it[group]).filter(v => v && !groups.includes(v)))];
+  const rows = [...groups, ...extra, ''].map(g => {
     const items = list.filter(it => (it[group] || '') === g);
     if (!items.length) { if (g) empties.push(g); return null; }
     const key = group + ':' + g;
@@ -1185,10 +1219,10 @@ function renderTier() {
   const concealed = it => isAvg ? scores(it).some(k => isHidden(it, k)) : isHidden(it, p);
   const scope = GAME ? 'all' : ui.tierScope;
   const tiers = getTiers();
-  const list = filtered().filter(it => scope === 'all' ? true : scope === 'movie' ? MOVIE_CATS.includes(it.category) : !MOVIE_CATS.includes(it.category));
+  const list = filtered().filter(it => scope === 'all' ? true : scope === 'movie' ? isMovieCat(it.category) : !isMovieCat(it.category));
   const rated = list.filter(it => isNum(val(it)) && !concealed(it)).sort((a, b) => val(b) - val(a));
   const hiddenCount = list.filter(it => (isAvg ? scores(it).length > 0 : isNum(val(it))) && concealed(it)).length;
-  const unrated = isAvg ? list.filter(it => scores(it).length === 1 && !concealed(it)) : list.filter(it => !isNum(val(it)) && DONE.includes(it.status));
+  const unrated = isAvg ? list.filter(it => scores(it).length === 1 && !concealed(it)) : list.filter(it => !isNum(val(it)) && canRate(it.status));
   const rule = tiers.map((t, i) => i === tiers.length - 1 ? `其餘 ${t.label}` : `≥${t.min} ${t.label}`).join('、');
   const toolbar = h('div', { class: 'view-toolbar' },
     GAME ? null : [people().map(pp => h('button', { class: 'btn sm person-btn ' + (p === pp.key ? 'primary' : 'ghost'), onclick: () => { ui.tierPerson = pp.key; LS.set('tierPerson', pp.key); renderMain(); } }, avatar(pp, 'xs'), pp.name + '的')),
@@ -1207,7 +1241,7 @@ function renderTier() {
     `🔒 還有 ${hiddenCount} 部${isAvg ? '對方' : pname(p)}評過、但你（${pname(me())}）還沒評分的作品，先不顯示。`,
     h('button', { class: 'btn ghost sm', onclick: () => { ui.filter.todo = true; LS.set('filter', ui.filter); render(); } }, '去補評分')) : null;
   return h('div', { class: 'tier-view' }, toolbar, hiddenNote, h('div', { class: 'tiers' }, rows),
-    unrated.length ? h('div', { class: 'unrated' }, h('b', {}, isAvg ? `只有一人評分，還不能算平均（${unrated.length}）：` : `已${T.done}但${GAME ? '' : pname(p)}還沒評分（${unrated.length}）：`),
+    unrated.length ? h('div', { class: 'unrated' }, h('b', {}, isAvg ? `只有一人評分，還不能算平均（${unrated.length}）：` : `${GAME ? '玩過但' : `已${T.done}但${pname(p)}`}還沒評分（${unrated.length}）：`),
       unrated.map(it => h('button', { class: 'chip', onclick: () => openDrawer(it.id) }, it.title, isAvg ? h('span', { class: 'muted' }, ` 缺${pname(PERSON_KEYS.find(k => !isNum(it[k + 'Score'])))}`) : null))) : null);
 }
 
@@ -1252,8 +1286,8 @@ function renderTimeline() {
 function applyStatus(it, status) {
   if (READONLY) return;
   const next = { ...it, status };
-  if (DONE.includes(status) && !next.endDate) next.endDate = todayISO();
-  if (status === DOING && !next.startDate) next.startDate = todayISO();
+  if (isDone(status) && !next.endDate) next.endDate = todayISO();
+  if (status === aliasOf('status', DOING) && !next.startDate) next.startDate = todayISO();
   putItem(next);
   if (!isDraft(it.id)) renderMain();
   if (ui.editingId === it.id) refreshDrawer();
@@ -1273,7 +1307,7 @@ function openAdd() {
   if (!store) return openSetup();
   const st = opts('status');
   dropDraft();
-  ui.draft = { id: uid(), title: '', status: st.includes(WISH) ? WISH : st[0], tags: [] };
+  ui.draft = { id: uid(), title: '', status: st.includes(aliasOf('status', WISH)) ? aliasOf('status', WISH) : st[0], tags: [] };
   ui.draftBase = JSON.stringify(ui.draft);
   openDrawer(ui.draft.id);
   $('#draftTitle').focus();
@@ -1378,6 +1412,7 @@ function refreshDrawer() {
   const hrs = hoursOf(it);
   const lookupBtn = GAME ? '🎮 Steam 帶入' : '🔍 自動查詢';
   const themeBox = themeEditor(it, d);
+  const optLabel = k => [LIST_NAMES[k], h('button', { type: 'button', class: 'opt-pen', title: `新增、修改、刪除${LIST_NAMES[k]}`, 'aria-label': `編輯${LIST_NAMES[k]}選項`, onclick: e => { e.preventDefault(); openOptions(k); } }, '✎')];
   const fromSteam = v => h('div', { class: 'from-steam' }, v, h('span', { class: 'muted small' }, 'Steam 自動更新'),
     h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { const [d2, n] = achOf(it); putItem({ ...getItem(it.id), steamOff: true, playHours: hoursOf(it), ...(isNum(n) && { achDone: d2, achTotal: n }) }); refreshDrawer(); renderMain(); } }, '改成手動'));
   const coverBox = h('div', { class: 'cover-edit' }, coverEl(it, 'poster big'),
@@ -1403,30 +1438,27 @@ function refreshDrawer() {
       titleRow,
       coverBox,
       GAME ? h('div', { class: 'grid2' },
-        SELECT_KEYS.map(k => field(LIST_NAMES[k], select(k, opts(k)))),
+        SELECT_KEYS.map(k => field(optLabel(k), select(k, opts(k)))),
         isNum(steamOf(it).min) ? field('遊玩時數', fromSteam(hoursOf(it) + ' 小時')) : field('遊玩時數', num('playHours', { min: 0, step: 0.1 })),
         steamOf(it).ach ? field('成就', fromSteam(achView(it))) : field('成就（已解鎖／全部）', h('div', { class: 'row ach-edit' }, num('achDone', { min: 0, step: 1, 'aria-label': '已解鎖成就數' }), '／', num('achTotal', { min: 0, step: 1, 'aria-label': '全部成就數' })), achView(it)),
         field('開始日期', date('startDate')),
         field('完成日期', date('endDate')),
         field('發售日', h('input', { type: 'date', value: it.released || '', onchange: e => set('released', e.target.value) })),
         field('開發商', text('developer'))) : h('div', { class: 'grid2' },
-        field('狀態', select('status', opts('status'))),
-        field('類別', select('category', opts('category'))),
-        field('產地', select('origin', opts('origin'))),
-        field('熱度', select('popularity', opts('popularity'))),
+        SELECT_KEYS.map(k => field(optLabel(k), select(k, opts(k)))),
         field('季度', text('season', '第1季 / 全3季 / 全1部')),
         field('首播日', text('premiere', '2024年4月')),
         field('集數', num('episodes', { min: 0, step: 1 })),
         field('單集分鐘', num('minutes', { min: 0, step: 1 }), h('small', { class: 'muted' }, hrs == null ? '' : `總需 ${hrs} 小時`)),
         field('觀看日期', date('startDate')),
         field('看完日期', date('endDate'))),
-      field(LIST_NAMES.tags, tagBox),
+      h('div', { class: 'field' }, h('span', { class: 'flabel' }, optLabel('tags')), tagBox),
       h('div', { class: 'grid2 scores-sec' }, orderedPeople().map(scoreBlock)),
       h('div', { class: 'field themes-sec' }, h('span', { class: 'flabel' }, '🎵 主題曲'), themeBox),
       field('備註', h('textarea', { rows: 3, class: 'autogrow', onchange: e => set('notes', e.target.value.trim()) }, it.notes || '')),
       draft ? null : h('div', { class: 'drawer-foot' },
         h('span', { class: 'muted' }, it.steam ? h('span', {}, steamLink(it), it.steamOff ? [' ', h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { set('steamOff', ''); refreshDrawer(); } }, '時數改回 Steam 自動更新')] : '') : it.tmdb ? `TMDB ${it.tmdb}` : it.anilist ? `AniList ${it.anilist}` : '', it.updatedAt ? ` · 更新 ${new Date(it.updatedAt).toLocaleString('zh-TW')}` : ''),
-        h('button', { class: 'btn danger sm', onclick: () => { if (confirm(`刪除「${it.title}」？`)) { store.remove(it.id); closeDrawer(); render(); toast('已刪除'); } } }, '刪除'))),
+        h('button', { class: 'btn danger sm', onclick: () => { if (confirm(`刪除「${it.title}」？`)) { store.remove(it.id); if (GAME && it.steam) store.setSettings({ steamSkip: [...new Set([...(store.settings.steamSkip || []), it.steam])] }); closeDrawer(); render(); toast('已刪除'); } } }, '刪除'))),
     draft ? h('div', { class: 'draft-foot' }, h('button', { type: 'button', class: 'btn ghost', onclick: closeDrawer }, '取消'), saveBtn) : null].filter(Boolean));
   requestAnimationFrame(() => d.querySelectorAll('textarea.autogrow').forEach(autoGrow));
 }
@@ -1820,7 +1852,7 @@ const officialChannel = ch => / - Topic$/.test(ch) || /vevo$/i.test(ch) || /offi
 function openThemeSearch(id) {
   const it = getItem(id);
   const key = LS.get('ytKey', '');
-  const isMovie = GAME || MOVIE_CATS.includes(it.category);
+  const isMovie = GAME || isMovieCat(it.category);
   const presets = isMovie ? ['soundtrack', 'main theme', 'OST', 'theme song'] : ['opening', 'ending', 'theme song', 'insert song', 'OST'];
   const kindWord = k => ({ 片頭曲: 'opening', 片尾曲: 'ending', 主題曲: isMovie ? 'soundtrack' : 'theme song', 插曲: 'insert song' }[k]);
   const zhTitle = String(it.title || '').replace(/\s*[-－]?\s*(S\d+|第.+季)$/i, '').trim() || it.title;
@@ -2033,7 +2065,8 @@ function openSteam(id) {
         const next = { ...getItem(id), steam: info.appid, steamFill: f.title && f.title.cb.checked ? info.name : info.name === cur.title ? cur.title : true };
         delete next.steamOff;
         if (info.name) next.nameEn = info.name; else if (next.steam !== it.steam) delete next.nameEn;
-        if (!next.platform && opts('platform').includes('Steam')) next.platform = 'Steam';
+        const pf = aliasOf('platform', 'PC');
+        if (!next.platform && opts('platform').includes(pf)) next.platform = pf;
         if (f.title && f.title.cb.checked) next.title = info.name;
         if (f.cover && f.cover.cb.checked) next.cover = cover;
         putItem(next); closeModal(); refreshDrawer();
@@ -2052,7 +2085,7 @@ function openSteam(id) {
   const drawLib = () => {
     const w = q.value.trim().toLowerCase(), hit = lib.filter(([, n]) => n.toLowerCase().includes(w));
     put(list, hit.length ? hit.slice(0, 80).map(([a, n, m]) => h('button', { type: 'button', class: 'steam-row', disabled: used.has(a) && a !== it.steam, onclick: e => { list.querySelectorAll('.on').forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); check({ appid: a, name: n }); } },
-      h('span', {}, n), h('span', { class: 'muted' }, used.has(a) ? '已加入' : `${Math.round(m / 6) / 10} 小時`))) : h('p', { class: 'muted' }, '遊戲庫裡找不到，換個名稱或改貼商店網址。'),
+      h('span', {}, n), h('span', { class: 'muted' }, used.has(a) ? '已加入' : `${Math.round(m / 6) / 10} 小時`))) : h('p', { class: 'muted' }, `找不到，換個名稱或改貼商店網址（遊戲庫只列 ${steamMinHours()} 小時以上的）。`),
       hit.length > 80 ? h('p', { class: 'muted small' }, `只列前 80 款，輸入名稱可以縮小範圍。`) : null);
   };
   q.addEventListener('input', debounce(drawLib, 120)); if (lib.length) drawLib();
@@ -2075,22 +2108,21 @@ function openSteamImport() {
     if (alive()) draw(true);
   };
   const draw = tried => {
-    if (!(steam.library || []).length) {
+    if (!steamEnough().length) {
       return put(body,
-        tried ? h('div', { class: 'note-box err' }, steam.error ? STEAM_ERR[steam.error] || steam.error : '沒有讀到遊戲庫，請稍後再試。') : null,
+        tried ? h('div', { class: 'note-box err' }, steam.error ? STEAM_ERR[steam.error] || steam.error : `沒有讀到玩過 ${steamMinHours()} 小時以上的遊戲。`) : null,
         h('p', {}, '要先讀取你的 Steam 遊戲庫清單。'),
-        h('p', { class: 'muted' }, '讀取後，你擁有的遊戲和時數會寫進公開的資料 repo，任何人都看得到，之後刪掉也還留在歷史紀錄。不想公開的遊戲，請先把 Steam 編號加進 Secrets 的 STEAM_EXCLUDE（多個用逗號分開）。'),
+        h('p', { class: 'muted' }, `讀取後會列出來讓你挑，不會直接匯入。玩過 ${steamMinHours()} 小時以上的遊戲名稱和時數會寫進公開的資料 repo，任何人都看得到，之後刪掉也還留在歷史紀錄；沒玩到這個時數的不會公開。不想公開的遊戲，請先把 Steam 編號加進 Secrets 的 STEAM_EXCLUDE（多個用逗號分開）。`),
         h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn primary', onclick: reload }, tried ? '再試一次' : '公開並讀取遊戲庫')));
     }
     const used = new Set(store.items.map(x => x.steam).filter(Boolean));
-    const all = steam.library.filter(([a]) => !used.has(a));
+    const all = steamEnough().filter(([a]) => !used.has(a));
     const picked = new Set();
     const st = opts('status');
-    const min = h('select', { 'aria-label': '最少時數' }, [['0', '全部'], ['1', '玩過的'], ['60', '1 小時以上'], ['300', '5 小時以上'], ['600', '10 小時以上']].map(([v, l]) => h('option', { value: v }, l)));
-    min.value = '1';
+    const min = h('select', { 'aria-label': '最少時數' }, [['0', `全部（${steamMinHours()} 小時以上）`], ...[5, 10, 20, 50].filter(x => x > steamMinHours()).map(x => [String(x * 60), `${x} 小時以上`])].map(([v, l]) => h('option', { value: v }, l)));
     const q = h('input', { type: 'search', placeholder: '搜尋名稱', 'aria-label': '搜尋名稱' });
     const statusSel = (label, val) => h('select', { 'aria-label': label, value: st.includes(val) ? val : '' }, h('option', { value: '' }, '不填'), st.map(s => h('option', { value: s }, s)));
-    const played = statusSel('玩過的狀態', ''), fresh = statusSel('沒玩過的狀態', WISH);
+    const played = statusSel('匯入後的狀態', aliasOf('status', PLAYED));
     const list = h('div', { class: 'steam-lib' });
     const go = h('button', { type: 'button', class: 'btn primary' });
     const count = () => { go.textContent = `匯入 ${picked.size} 款`; go.disabled = !picked.size; };
@@ -2099,7 +2131,7 @@ function openSteamImport() {
       const s = shown();
       put(list, s.length ? s.map(([a, n, t]) => h('label', { class: 'steam-row' },
         h('input', { type: 'checkbox', checked: picked.has(a), onchange: e => { e.target.checked ? picked.add(a) : picked.delete(a); count(); } }),
-        h('span', { class: 'grow' }, n), h('span', { class: 'muted' }, t ? `${Math.round(t / 6) / 10} 小時` : '沒玩過'))) : h('p', { class: 'muted' }, all.length ? '沒有符合的遊戲' : '遊戲庫的遊戲都已經在清單裡了'));
+        h('span', { class: 'grow' }, n), h('span', { class: 'muted' }, `${Math.round(t / 6) / 10} 小時`))) : h('p', { class: 'muted' }, all.length ? '沒有符合的遊戲' : '遊戲庫的遊戲都已經在清單裡了'));
       count();
     };
     // 換時數條件＝重新勾選符合的；搜尋只影響顯示
@@ -2107,26 +2139,25 @@ function openSteamImport() {
     min.onchange = pickByMin;
     q.addEventListener('input', debounce(rows, 120));
     go.onclick = () => {
-      const now = new Date().toISOString(), steamPf = opts('platform').includes('Steam');
-      const add = all.filter(([a]) => picked.has(a)).map(([a, n, t]) => {
-        const s = t ? played.value : fresh.value;
-        return { id: uid(), title: n, steam: a, steamFill: n, createdAt: now, tags: [], ...(steamPf && { platform: 'Steam' }), ...(s && { status: s }) };
-      });
+      const add = all.filter(([a]) => picked.has(a)).map(x => steamItem(x, played.value));
+      const { steamAuto, steamSkip = [] } = store.settings;
+      // 沒勾的記下來，自動加入時跳過
+      store.setSettings({ steamAuto: steamAuto ?? true, steamSkip: [...new Set([...steamSkip, ...all.map(x => x[0])])].filter(a => !picked.has(a)) });
       store.upsertMany(add, `從 Steam 匯入 ${add.length} 款遊戲`);
       render(); requestSteam();
       put(body, h('p', {}, h('b', {}, `已匯入 ${add.length} 款。`), '封面、類型、開發商、成就大約 1 分鐘後補上，可以關掉這個視窗。'),
         h('div', { class: 'row end' },
-          h('button', { type: 'button', class: 'btn ghost', onclick: () => { store.removeMany(add.map(x => x.id), `復原匯入 ${add.length} 款遊戲`); render(); draw(); } }, '復原這次匯入'),
+          h('button', { type: 'button', class: 'btn ghost', onclick: () => { store.removeMany(add.map(x => x.id), `復原匯入 ${add.length} 款遊戲`); store.setSettings({ steamAuto, steamSkip }); render(); draw(); } }, '復原這次匯入'),
           h('button', { type: 'button', class: 'btn primary', onclick: closeModal }, '完成')));
     };
     put(body,
-      h('p', { class: 'muted' }, `遊戲庫 ${steam.library.length} 款，還沒加入的 ${all.length} 款。匯入後在清單裡的時數和成就都會公開。`),
+      h('p', { class: 'muted' }, `玩過 ${steamMinHours()} 小時以上的有 ${steamEnough().length} 款，還沒加入的 ${all.length} 款。取消勾選不想匯入的；沒勾的之後也不會自動加入。`),
       h('div', { class: 'row wrap' }, '勾選', min, q,
         h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { shown().forEach(x => picked.add(x[0])); rows(); } }, '全選'),
         h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { shown().forEach(x => picked.delete(x[0])); rows(); } }, '全不選')),
       list,
-      h('div', { class: 'row wrap' }, '狀態：玩過的', played, '沒玩過的', fresh),
-      h('p', { class: 'muted small' }, 'Steam 沒有「是否破關」的紀錄，玩過的預設不填，之後再到看板分類。不填的遊戲如果成就全部解鎖，會自動標成「全成就」。'),
+      h('div', { class: 'row wrap' }, '匯入後的狀態', played),
+      h('p', { class: 'muted small' }, `Steam 沒有「是否破關」的紀錄，之後再到看板調整。成就全部解鎖的會自動標成「${aliasOf('status', FULL)}」。`),
       h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn ghost', onclick: reload }, '↻ 重新讀取遊戲庫'), go));
     pickByMin();
   };
@@ -2161,11 +2192,13 @@ function openLookup(id) {
     detail.replaceChildren(h('div', { class: 'muted' }, '讀取詳細資料…'));
     results.querySelectorAll('.lk-cand').forEach(b => b.classList.toggle('on', b === btn));
     try {
-      const info = await lookup.details(c, { tmdbKey, tagOptions: opts('tags') });
+      const info = await lookup.details(c, { tmdbKey, tagOptions: opts('tags').map(t => origOf('tags', t)) });
       let vi = info.defaultIndex || 0;
       const draw = async () => {
         const v = info.variants[vi];
         const f = { ...v.fields };
+        for (const k of ['category', 'origin', 'popularity']) if (f[k]) f[k] = aliasOf(k, f[k]);
+        if (f.tags) f.tags = f.tags.map(t => aliasOf('tags', t));
         if (!f.minutes && info.needRuntime && info.tvId) f.minutes = await lookup.seasonRuntime(info.tvId, v.seasonNo, tmdbKey);
         const cur = getItem(id);
         const keys = ['cover', 'category', 'origin', 'popularity', 'season', 'premiere', 'episodes', 'minutes', 'tags'];
@@ -2279,6 +2312,72 @@ function colorSelect(value, onchange) {
   return sel;
 }
 
+// 選項編輯（狀態、類別、類型…）：新增、改名、換色、排序、刪除。改名會一起更新已填的資料；刪除使用中的選項可以選要改成哪個
+function optionEditor(k) {
+  const used = new Map();
+  for (const it of store.items) for (const v of k === 'tags' ? it.tags || [] : [it[k]]) if (v) used.set(v, (used.get(v) || 0) + 1);
+  let list = opts(k).map(v => ({ orig: v, name: v, color: colorOf(k, v) }));
+  const el = h('div', { class: 'opt-edit' });
+  const draw = () => put(el, list.map((o, i) => {
+    const n = used.get(o.orig) || 0;
+    if (o.del) return h('div', { class: 'opt-row del' }, h('span', { class: 'grow' }, `刪除「${o.orig}」，使用中的 ${n} ${T.unit}`),
+      h('select', { 'aria-label': `「${o.orig}」改成`, value: o.to, onchange: e => { o.to = e.target.value; } }, h('option', { value: '' }, k === 'tags' ? '移除這個標籤' : '改成空白'), list.filter(x => x.orig && !x.del).map(x => h('option', { value: x.orig }, '改成 ' + (x.name || x.orig)))),
+      h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { o.del = false; draw(); } }, '不刪了'));
+    return h('div', { class: 'opt-row' },
+      colorSelect(o.color, c => { o.color = c; }),
+      h('input', { type: 'text', value: o.name, placeholder: '名稱', 'aria-label': '選項名稱', oninput: e => { o.name = e.target.value.trim(); } }),
+      h('span', { class: 'muted small opt-n' }, n ? `${n} ${T.unit}` : ''),
+      h('button', { type: 'button', class: 'btn icon', title: '上移', disabled: i === 0, onclick: () => { list.splice(i - 1, 0, list.splice(i, 1)[0]); draw(); } }, '↑'),
+      h('button', { type: 'button', class: 'btn icon', title: '刪除', onclick: () => {
+        if (n) { o.del = true; o.to = ''; } else list.splice(i, 1);
+        for (const x of list) if (x.del && x.to === o.orig) x.to = '';
+        draw();
+      } }, '✕'));
+  }), h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { list.push({ name: '', color: 'default' }); draw(); [...el.querySelectorAll('input[type=text]')].pop().focus(); } }, '＋ 新增' + LIST_NAMES[k]));
+  draw();
+  return { k, el, read: () => list };
+}
+function applyOptions(editors) {
+  const s = store.settings, options = { ...s.options }, optionColors = { ...s.optionColors }, optionAlias = { ...s.optionAlias }, maps = {};
+  for (const { k, read } of editors) {
+    const list = read(), keep = list.filter(o => !o.del && (o.name || o.orig)).map(o => ({ ...o, name: o.name || o.orig }));
+    const now = new Map(keep.filter(o => o.orig).map(o => [o.orig, o.name])), map = maps[k] = new Map();
+    for (const v of opts(k)) { const o = list.find(x => x.orig === v); const to = now.get(v) ?? (o && o.to ? now.get(o.to) : '') ?? ''; if (to !== v) map.set(v, to); }
+    const names = [...new Set(keep.map(o => o.name))];
+    const alias = {};
+    for (const [a, b] of Object.entries(aliasMap(k))) { const to = now.get(b); if (to && to !== a) alias[a] = to; }
+    for (const [a, b] of now) if (a !== b && !Object.values(aliasMap(k)).includes(a)) alias[a] = b;
+    options[k] = names; optionAlias[k] = alias;
+    optionColors[k] = Object.fromEntries([...keep].reverse().map(o => [o.name, o.color]));
+  }
+  const change = it => {
+    let next = null;
+    for (const [k, map] of Object.entries(maps)) {
+      if (!map.size) continue;
+      if (k === 'tags') { if ((it.tags || []).some(t => map.has(t))) (next ||= { ...it }).tags = [...new Set(it.tags.map(t => map.has(t) ? map.get(t) : t).filter(Boolean))]; }
+      else if (map.has(it[k])) { next ||= { ...it }; const to = map.get(it[k]); if (to) next[k] = to; else delete next[k]; }
+    }
+    return next;
+  };
+  const items = store.items.map(change).filter(Boolean);
+  if (ui.draft) ui.draft = change(ui.draft) || ui.draft;
+  for (const key of MULTI_FILTERS) { const map = maps[key === 'tag' ? 'tags' : key]; if (map) ui.filter[key] = [...new Set(ui.filter[key].map(v => map.has(v) ? map.get(v) : v).filter(Boolean))]; }
+  LS.set('filter', ui.filter);
+  store.setSettings({ options, optionColors, optionAlias });
+  store.upsertMany(items, `選項調整（${items.length} ${T.unit}）`, { touch: false });
+  return items.length;
+}
+function openOptions(k) {
+  const ed = optionEditor(k);
+  openModal(`編輯${LIST_NAMES[k]}`, h('div', {},
+    h('p', { class: 'muted' }, `改名會一起更新已經填的${T.thing}。按「儲存」才會生效。`), ed.el,
+    h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn ghost', onclick: closeModal }, '取消'), h('button', { type: 'button', class: 'btn primary', onclick: () => {
+      const n = applyOptions([ed]);
+      closeModal(); render(); if (ui.editingId) refreshDrawer();
+      toast(`${LIST_NAMES[k]}已更新` + (n ? `，一起改了 ${n} ${T.unit}` : ''));
+    } }, '儲存'))));
+}
+
 function openSettings() {
   if (!store) return openSetup();
   // 編輯中的暫存，按「儲存設定」才寫回
@@ -2286,7 +2385,6 @@ function openSettings() {
     tmdbKey: LS.get('tmdbKey', ''),
     people: Object.fromEntries(PERSON_KEYS.map(k => [k, { ...person(k) }])),
     tiers: getTiers().map(t => ({ ...t })),
-    lists: Object.fromEntries(Object.keys(LIST_NAMES).map(k => [k, opts(k).map(v => ({ name: v, color: colorOf(k, v) }))])),
   };
 
   // 兩人
@@ -2334,32 +2432,20 @@ function openSettings() {
   drawTiers();
 
   // 選項清單（含顏色）
-  const listBoxes = Object.keys(LIST_NAMES).map(k => {
-    const box = h('div', { class: 'opt-edit' });
-    const draw = () => put(box, draft.lists[k].map((o, i) => h('div', { class: 'opt-row' },
-      colorSelect(o.color, c => { o.color = c; }),
-      h('input', { type: 'text', value: o.name, onchange: e => { o.name = e.target.value.trim(); } }),
-      h('button', { class: 'btn icon', title: '上移', disabled: i === 0, onclick: () => { draft.lists[k].splice(i - 1, 0, draft.lists[k].splice(i, 1)[0]); draw(); } }, '↑'),
-      h('button', { class: 'btn icon', title: '刪除', onclick: () => { draft.lists[k].splice(i, 1); draw(); } }, '✕'))),
-      h('button', { class: 'btn ghost sm', onclick: () => { draft.lists[k].push({ name: '', color: 'default' }); draw(); box.querySelector('.opt-row:last-of-type input[type=text]')?.focus(); } }, '＋ 新增'));
-    draw();
-    return h('details', { class: 'opt-group' }, h('summary', {}, LIST_NAMES[k], h('span', { class: 'muted' }, ` （${draft.lists[k].length}）`)), box);
-  });
+  const editors = Object.keys(LIST_NAMES).map(optionEditor);
+  const listBoxes = editors.map(e => h('details', { class: 'opt-group' }, h('summary', {}, LIST_NAMES[e.k], h('span', { class: 'muted' }, ` （${opts(e.k).length}）`)), e.el));
 
   const siteTitle = h('input', { type: 'text', value: common().siteTitle || 'Our Media List', maxlength: 40 });
   const ytKey = h('input', { type: 'password', value: LS.get('ytKey', ''), placeholder: 'YouTube Data API v3 金鑰', autocomplete: 'off' });
+  const steamMin = h('input', { type: 'number', min: 0, step: 0.5, value: steamMinHours(), class: 'num-s' });
+  const steamAuto = h('input', { type: 'checkbox', checked: !!store.settings.steamAuto });
   const steamLib = h('input', { type: 'checkbox', checked: !!store.settings.steamLibrary });
   const autoplay = h('input', { type: 'checkbox', checked: LS.get('autoplay', true) });
   const ytPremium = h('input', { type: 'checkbox', checked: LS.get('ytPremium', false) });
   const tmdb = h('input', { type: 'password', value: draft.tmdbKey, placeholder: 'TMDB API Key（v3）或 Read Access Token', autocomplete: 'off', onchange: e => { draft.tmdbKey = e.target.value.trim(); } });
 
   const save = () => {
-    const options = {}; const optionColors = {};
-    for (const k of Object.keys(LIST_NAMES)) {
-      const list = draft.lists[k].filter(o => o.name);
-      options[k] = [...new Set(list.map(o => o.name))];
-      optionColors[k] = Object.fromEntries(list.map(o => [o.name, o.color]));
-    }
+    applyOptions(editors);
     const people = Object.fromEntries(PERSON_KEYS.map(k => [k, { name: draft.people[k].name, avatar: draft.people[k].avatar || '' }]));
     if (!GAME) LS.set('tmdbKey', tmdb.value.trim());
     LS.set('ytKey', ytKey.value.trim());
@@ -2367,10 +2453,12 @@ function openSettings() {
     LS.set('ytPremium', ytPremium.checked);
     if (GAME) {
       const was = !!store.settings.steamLibrary;
-      store.setSettings({ options, optionColors, steamLibrary: steamLib.checked });
-      if (was !== steamLib.checked) requestSteam();
+      const hrs = Math.max(0, Number(steamMin.value) || 0), min0 = steamMinHours();
+      store.setSettings({ steamLibrary: steamLib.checked, steamMinHours: hrs, ...((steamAuto.checked || store.settings.steamAuto !== undefined) && { steamAuto: steamAuto.checked }) });
+      if (was !== steamLib.checked || (steamLib.checked && hrs !== min0)) requestSteam();
+      else autoAddSteam();
     }
-    else store.setSettings({ siteTitle: siteTitle.value.trim() || 'Our Media List', tmdbKey: undefined, options, optionColors, people, tiers: draft.tiers.map(({ label, desc, min, color }) => ({ label, desc, min, color })) });
+    else store.setSettings({ siteTitle: siteTitle.value.trim() || 'Our Media List', tmdbKey: undefined, people, tiers: draft.tiers.map(({ label, desc, min, color }) => ({ label, desc, min, color })) });
     closeModal(); render(); if (ui.editingId) refreshDrawer(); toast('設定已儲存');
   };
 
@@ -2380,13 +2468,15 @@ function openSettings() {
       h('h4', {}, '網站名稱'), siteTitle,
       h('h4', {}, '我們'), peopleBox,
       h('h4', {}, 'Tier 分級'), h('p', { class: 'muted' }, '評分 ≥ 最低分就歸到那一級，由高到低判斷。'), tierBox],
-    h('h4', {}, '選項與顏色'), h('p', { class: 'muted' }, '點開各類別修改名稱、顏色、順序。改名不會自動更新已填的資料。'), listBoxes,
+    h('h4', {}, '選項與顏色'), h('p', { class: 'muted' }, '點開各類別修改名稱、顏色、順序。改名會一起更新已填的資料。'), listBoxes,
     GAME ? [h('h4', {}, 'Steam'),
       h('p', {}, steamInfo(), steam.error ? h('span', { class: 'yt-err' }, ' ⚠ ' + (STEAM_ERR[steam.error] || steam.error)) : ''),
       h('p', { class: 'muted' }, '時數和成就每 6 小時自動更新，也可以按篩選列的「↻ Steam」立即更新。金鑰放在資料 repo 的 Settings → Secrets and variables → Actions（STEAM_API_KEY、STEAM_ID），不要填在這裡。'),
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn ghost sm', onclick: openSteamImport }, '從 Steam 批次匯入…')),
       h('label', { class: 'blind-opt' }, steamLib, ' 遊戲庫清單：新增遊戲時可以直接從我的遊戲庫挑'),
-      h('p', { class: 'muted' }, '打開後，你擁有的遊戲和時數會寫進公開的資料 repo，任何人都看得到，之後關掉也還留在歷史紀錄。不想公開的遊戲，請先把 Steam 編號加進 Secrets 的 STEAM_EXCLUDE（多個用逗號分開）再打開。')] : [h('h4', {}, '自動查詢'),
+      h('label', { class: 'blind-opt' }, steamAuto, ' 自動加入新遊戲：玩到下面的時數就加進清單（匯入時沒勾的、刪掉的不會再加）'),
+      h('label', { class: 'blind-opt' }, '只抓玩過 ', steamMin, ' 小時以上的遊戲'),
+      h('p', { class: 'muted' }, '遊戲庫清單打開後，達到時數的遊戲名稱和時數會寫進公開的資料 repo，任何人都看得到，之後關掉也還留在歷史紀錄。自動加入需要這份清單。不想公開的遊戲，請先把 Steam 編號加進 Secrets 的 STEAM_EXCLUDE（多個用逗號分開）再打開。')] : [h('h4', {}, '自動查詢'),
     h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'TMDB 金鑰（只存在這台裝置；資料 repo 是公開的，金鑰不放那裡）'), tmdb),
     h('p', { class: 'muted' }, '到 themoviedb.org 註冊 → Settings → API 申請。沒填也能查動畫（AniList）。')],
     h('h4', {}, '主題曲'),

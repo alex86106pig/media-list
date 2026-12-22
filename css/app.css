@@ -334,7 +334,7 @@ select.colored, .color-sel { color: var(--c); font-weight: 600; background: colo
 .opt-group { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-bottom: 6px; }
 .opt-group summary { cursor: pointer; font-weight: 600; }
 .opt-edit { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; align-items: flex-start; }
-.opt-row { display: grid; grid-template-columns: 80px 1fr 34px 34px; gap: 6px; align-items: center; width: 100%; }
+.opt-row { display: grid; grid-template-columns: 80px 1fr auto 34px 34px; gap: 6px; align-items: center; width: 100%; }
 .sticky-save { position: sticky; bottom: -16px; background: var(--panel); padding: 10px 0; border-top: 1px solid var(--line); }
 @media (max-width: 760px) { .people-edit { grid-template-columns: 1fr; } }
 .person-edit { min-width: 0; }
@@ -643,3 +643,12 @@ label.steam-row { align-items: center; justify-content: flex-start; }
 .steam-import .row.wrap { flex-wrap: wrap; }
 .steam-import input[type=search] { flex: 1; min-width: 120px; }
 .empty > .row { justify-content: center; }
+
+/* ---------- 選項編輯 ---------- */
+.opt-pen { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 0 6px; font-size: 13px; line-height: 1; }
+.opt-pen:hover { color: var(--accent); }
+.opt-row.del { display: flex; flex-wrap: wrap; padding: 6px 8px; border-radius: 8px; background: var(--panel2); }
+.opt-row.del select { width: auto; }
+.opt-n { min-width: 44px; text-align: right; white-space: nowrap; }
+.num-s { width: 70px; }
+@media (max-width: 720px) { .opt-n { min-width: 0; } }
