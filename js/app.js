@@ -73,9 +73,17 @@ const LS = {
   get: (k, d) => { try { const v = JSON.parse(localStorage.getItem('ml.' + k)); return v ?? d; } catch { return d; } },
   set: (k, v) => localStorage.setItem('ml.' + k, JSON.stringify(v)),
 };
+// 篩選：這幾項都可複選，存成陣列（舊版存在本機的單選字串在這裡轉換）
+const MULTI_FILTERS = ['status', 'category', 'origin', 'tag'];
+const emptyFilter = () => ({ q: '', status: [], category: [], origin: [], tag: [], tagAll: false, todo: false });
+function loadFilter() {
+  const f = { ...emptyFilter(), ...LS.get('filter', {}) };
+  for (const k of MULTI_FILTERS) if (!Array.isArray(f[k])) f[k] = f[k] ? [f[k]] : [];
+  return f;
+}
 const ui = {
   view: LS.get('view', 'table'),
-  filter: LS.get('filter', { q: '', status: [], category: '', origin: '', tag: '' }),
+  filter: loadFilter(),
   tierPerson: LS.get('tierPerson', 'xu'),
   tierScope: LS.get('tierScope', 'all'),
   boardGroup: LS.get('boardGroup', 'status'),
@@ -330,9 +338,9 @@ function filtered() {
   const q = f.q.trim().toLowerCase();
   return store.items.filter(it => {
     if (f.status.length && !f.status.includes(it.status)) return false;
-    if (f.category && it.category !== f.category) return false;
-    if (f.origin && it.origin !== f.origin) return false;
-    if (f.tag && !(it.tags || []).includes(f.tag)) return false;
+    if (f.category.length && !f.category.includes(it.category)) return false;
+    if (f.origin.length && !f.origin.includes(it.origin)) return false;
+    if (f.tag.length && !f.tag[f.tagAll ? 'every' : 'some'](t => (it.tags || []).includes(t))) return false;
     if (f.todo && me() && !isTodo(it)) return false;
     if (q) {
       const notes = PERSON_KEYS.filter(k => !isHidden(it, k)).flatMap(k => [it[k + 'Note'], it[k + 'Review']]);
@@ -425,31 +433,41 @@ function openSortEditor(view) {
 function renderFilters() {
   const f = ui.filter;
   const save = () => { LS.set('filter', f); render(); };
-  // 下拉選單：選項與選到的值都用該選項的顏色
-  const listKey = { category: 'category', origin: 'origin', tag: 'tags' };
-  const sel = (key, label, list) => h('select', { class: 'fsel' + (f[key] ? ` on colored c-${colorOf(listKey[key], f[key])}` : ''), value: f[key], onchange: e => { f[key] = e.target.value; save(); } },
-    h('option', { value: '' }, label), list.map(v => h('option', { value: v, class: 'c-' + colorOf(listKey[key], v) }, v)));
-  // 狀態可複選：按鈕＋下拉勾選清單
-  const statusDd = h('div', { class: 'fdd' });
-  const ddPanel = h('div', { class: 'fdd-panel', hidden: true },
-    opts('status').map(s => h('label', { class: 'fdd-opt c-' + colorOf('status', s) },
-      h('input', { type: 'checkbox', checked: f.status.includes(s), onchange: () => { f.status = f.status.includes(s) ? f.status.filter(x => x !== s) : [...f.status, s]; LS.set('filter', f); renderMain(); updateCount(); drawDdBtn(); } }),
-      h('span', { class: 'pill c-' + colorOf('status', s) }, s))),
-    h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { f.status = []; save(); } }, '清除狀態'));
-  const ddBtn = h('button', { type: 'button', class: 'fsel fdd-btn', onclick: e => { e.stopPropagation(); ddPanel.hidden = !ddPanel.hidden; } });
-  const drawDdBtn = () => {
-    ddBtn.classList.toggle('on', f.status.length > 0);
-    put(ddBtn, f.status.length ? f.status.map(s => h('span', { class: 'pill c-' + colorOf('status', s) }, s)) : '全部狀態', ' ▾');
+  // 狀態、類別、產地、標籤都可複選：按鈕＋下拉勾選清單，顏色用該選項的顏色
+  const multi = (key, name, listKey) => {
+    const list = opts(listKey);
+    const pill = v => h('span', { class: 'pill c-' + colorOf(listKey, v) }, v);
+    const apply = () => { LS.set('filter', f); renderMain(); updateCount(); drawBtn(); };
+    const btn = h('button', { type: 'button', class: 'fsel fdd-btn', onclick: e => {
+      e.stopPropagation();
+      const open = panel.hidden;
+      document.querySelectorAll('.fdd-panel').forEach(p => { p.hidden = true; });
+      if (!open) return renderFilters();
+      panel.hidden = false;
+      // 靠近畫面右邊時往左移，才不會超出去
+      panel.style.left = '0px';
+      const over = panel.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
+      if (over > 0) panel.style.left = -over + 'px';
+    } });
+    const drawBtn = () => {
+      const v = f[key];
+      btn.classList.toggle('on', v.length > 0);
+      put(btn, v.length ? [v.slice(0, 3).map(pill), v.length > 3 ? h('span', { class: 'muted' }, '+' + (v.length - 3)) : null] : '全部' + name, ' ▾');
+    };
+    const panel = h('div', { class: 'fdd-panel', hidden: true, onclick: e => e.stopPropagation() },
+      key === 'tag' ? h('label', { class: 'fdd-opt fdd-all' }, h('input', { type: 'checkbox', checked: !!f.tagAll, onchange: e => { f.tagAll = e.target.checked; apply(); } }), '要同時符合勾選的標籤') : null,
+      h('div', { class: 'fdd-list' + (list.length > 10 ? ' two' : '') }, list.map(v => h('label', { class: 'fdd-opt' },
+        h('input', { type: 'checkbox', checked: f[key].includes(v), onchange: e => { f[key] = e.target.checked ? [...f[key], v] : f[key].filter(x => x !== v); apply(); } }), pill(v)))),
+      h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { f[key] = []; save(); } }, '清除' + name));
+    drawBtn();
+    return h('div', { class: 'fdd' }, btn, panel);
   };
-  drawDdBtn();
-  statusDd.append(ddBtn, ddPanel);
-  ddPanel.addEventListener('click', e => e.stopPropagation());
-  if (!renderFilters.bound) { renderFilters.bound = true; document.addEventListener('click', () => document.querySelectorAll('.fdd-panel').forEach(p => { if (!p.hidden) { p.hidden = true; renderFilters(); } })); }
+  if (!renderFilters.bound) { renderFilters.bound = true; document.addEventListener('click', () => { if (document.querySelector('.fdd-panel:not([hidden])')) renderFilters(); }); }
   const search = h('input', {
     id: 'fSearch', type: 'search', placeholder: '搜尋名稱、簡評、標籤（/）', value: f.q,
     oninput: debounce(e => { f.q = e.target.value; LS.set('filter', f); renderMain(); updateCount(); }, 150),
   });
-  const any = f.q || f.status.length || f.category || f.origin || f.tag || f.todo;
+  const any = f.q || MULTI_FILTERS.some(k => f[k].length) || f.todo;
   const m = me();
   const todoN = m ? store.items.filter(isTodo).length : 0;
   const todo = m ? h('button', {
@@ -457,7 +475,7 @@ function renderFilters() {
     onclick: () => { f.todo = !f.todo; save(); },
   }, `✍ ${pname(m)}待評分 ${todoN}`) : null;
   // 手機上：搜尋 + 「篩選」按鈕常駐，其餘收進 .fmore，點按鈕才展開
-  const nActive = f.status.length + ['category', 'origin', 'tag', 'todo'].filter(k => f[k]).length;
+  const nActive = MULTI_FILTERS.reduce((n, k) => n + f[k].length, 0) + (f.todo ? 1 : 0);
   const fbox = $('#filters');
   fbox.classList.toggle('open', !!ui.filtersOpen);
   put(fbox,
@@ -466,11 +484,11 @@ function renderFilters() {
       '篩選', nActive ? ` (${nActive})` : '', ' ▾'),
     h('div', { class: 'fmore' },
       todo,
-      statusDd,
-      sel('category', '全部類別', opts('category')),
-      sel('origin', '全部產地', opts('origin')),
-      sel('tag', '全部標籤', opts('tags')),
-      any ? h('button', { class: 'btn ghost sm', onclick: () => { ui.filter = { q: '', status: [], category: '', origin: '', tag: '', todo: false }; LS.set('filter', ui.filter); render(); } }, '清除篩選') : null),
+      multi('status', '狀態', 'status'),
+      multi('category', '類別', 'category'),
+      multi('origin', '產地', 'origin'),
+      multi('tag', '標籤', 'tags'),
+      any ? h('button', { class: 'btn ghost sm', onclick: () => { ui.filter = emptyFilter(); LS.set('filter', ui.filter); render(); } }, '清除篩選') : null),
     h('span', { class: 'count', id: 'fCount' }, `${filtered().length} / ${store.items.length} 部`),
   );
 }

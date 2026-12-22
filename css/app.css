@@ -60,9 +60,6 @@ small { font-size: 12px; }
 .chip[class*=" c-"] { border-color: color-mix(in srgb, var(--c) 45%, transparent); color: var(--c); }
 .chip.on { background: var(--c, var(--accent)); border-color: var(--c, var(--accent)); color: #fff; }
 .fsel.on { border-color: var(--accent); }
-.fsel.colored { border-color: color-mix(in srgb, var(--c) 55%, transparent); }
-.fsel option { color: var(--text); background: var(--panel); font-weight: 400; }
-.fsel option[class*="c-"] { color: var(--c); font-weight: 600; }
 .fdd { position: relative; }
 .fdd-btn { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 9px; color: var(--text); font: inherit; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; min-height: 30px; }
 .fdd-btn.on { border-color: var(--accent); }
@@ -71,6 +68,9 @@ small { font-size: 12px; }
 .fdd-opt { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
 .fdd-opt:hover { background: var(--panel2); }
 .fdd-panel > .btn { margin-top: 4px; }
+.fdd-list { display: grid; gap: 2px; max-height: min(60vh, 420px); overflow-y: auto; overscroll-behavior: contain; }
+.fdd-list.two { grid-template-columns: repeat(2, max-content); column-gap: 10px; }
+.fdd-all { font-size: 13px; white-space: nowrap; border-bottom: 1px solid var(--line); border-radius: 0; padding-bottom: 7px; margin-bottom: 3px; }
 .count { margin-left: auto; color: var(--muted); font-size: 13px; }
 
 /* ---------- main ---------- */
