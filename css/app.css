@@ -512,3 +512,12 @@ textarea.autogrow { resize: vertical; overflow: hidden; min-height: 54px; }
 .review-mark { color: var(--accent); font-size: 12px; white-space: nowrap; font-weight: 600; }
 .review-input { min-height: 110px; }
 .view-review { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); }
+
+/* ---------- 下拉重新整理 ---------- */
+html, body { overscroll-behavior-y: none; }
+main, .table-wrap, .drawer-body, .modal-body { overscroll-behavior-y: contain; }
+.ptr { position: fixed; top: env(safe-area-inset-top, 0px); left: 50%; z-index: 15; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); color: var(--muted); font-size: 20px; line-height: 1; transform: translate(-50%, -60px); transition: transform .2s; pointer-events: none; }
+.ptr.drag { transition: none; }
+.ptr.ready { color: var(--accent); border-color: var(--accent); }
+.ptr.busy > span { animation: ptr-spin .8s linear infinite; }
+@keyframes ptr-spin { to { rotate: 360deg; } }

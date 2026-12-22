@@ -168,7 +168,81 @@ const colorOf = (list, v) => (store.settings.optionColors && store.settings.opti
 const optPill = (list, v) => v ? h('span', { class: 'pill c-' + colorOf(list, v) }, v) : null;
 
 // ---------------- 啟動 ----------------
+// ---------------- 返回鍵 ----------------
+// 抽屜、視窗每開一層就多一筆瀏覽紀錄，手機按返回時先關最上層，都關了才離開
+const layerCount = () => (ui.editingId ? 1 : 0) + ($('#modalHost').childElementCount ? 1 : 0);
+const backDepth = () => (history.state && history.state.mlDepth) || 0;
+let backBusy = false, backTimer = 0;
+// 延後到這一輪動作做完再對齊，「關一個視窗馬上開下一個」就不會來回跳
+function syncBack() { clearTimeout(backTimer); backTimer = setTimeout(alignBack, 0); }
+function alignBack() {
+  if (backBusy) return;
+  const want = layerCount(), have = backDepth();
+  if (want < have) { backBusy = true; history.go(want - have); return; }
+  for (let i = have + 1; i <= want; i++) history.pushState({ mlDepth: i }, '');
+}
+window.addEventListener('popstate', () => {
+  if (backBusy) { backBusy = false; syncBack(); return; }   // 自己退的，不是使用者按返回
+  while (layerCount() > backDepth()) { if ($('#modalHost').childElementCount) closeModal(); else closeDrawer(); }
+  syncBack();
+});
+
+// ---------------- 下拉重新整理（觸控）----------------
+// 畫面是固定版面、只有裡面的清單會捲，瀏覽器內建的下拉重整不會觸發，所以自己做
+async function pullRefresh() {
+  if (store.saving) await store.saving;
+  if (store.pendingCount) await store.save();
+  if (store.pendingCount) return toast('還有修改沒存上去，先不重新整理');
+  // 網頁有新版就整頁重新載入
+  const html = await fetch('./?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').catch(() => '');
+  const v = (html.match(/<meta name="version" content="([^"]+)"/) || [])[1];
+  if (v && v !== APP_VERSION) { location.reload(); return; }
+  const changed = await store.refreshIfChanged();
+  setSync(READONLY ? 'readonly' : LOCAL_MODE ? 'local' : 'ok');
+  toast(changed ? '已載入最新資料' : '已經是最新');
+}
+function initPullRefresh() {
+  const NEED = 64, MAX = 96;
+  const ind = h('div', { class: 'ptr', 'aria-hidden': 'true' }, h('span', {}, '↻'));
+  document.body.append(ind);
+  let start = null, pull = 0, active = false, busy = false;
+  const show = (px, ready) => { ind.style.transform = `translate(-50%, ${px - 48}px)`; ind.firstChild.style.transform = `rotate(${px * 3}deg)`; ind.classList.toggle('ready', ready); };
+  const hide = () => { ind.classList.remove('drag', 'busy', 'ready'); ind.style.transform = ''; };
+  const atTop = el => { for (; el && el !== document.body; el = el.parentElement) if (el.scrollTop > 0) return false; return true; };
+  document.addEventListener('touchstart', e => {
+    start = null; active = false; pull = 0;
+    if (busy || !store || e.touches.length !== 1 || layerCount()) return;
+    const t = e.target;
+    if (!(t instanceof Element) || !t.closest('#main, .topbar, #filters') || t.closest('input, select, textarea, .fdd-panel') || !atTop(t)) return;
+    start = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (!start) return;
+    const dx = e.touches[0].clientX - start.x, dy = e.touches[0].clientY - start.y;
+    if (!active) {
+      if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+      if (e.touches.length !== 1 || dy <= Math.abs(dx)) { start = null; return; }   // 往上捲或左右滑：交還給瀏覽器
+      active = true; ind.classList.add('drag');
+    }
+    if (e.cancelable) e.preventDefault();
+    pull = Math.max(0, Math.min(MAX, dy * 0.5));
+    show(pull, pull >= NEED);
+  }, { passive: false });
+  const end = async e => {
+    if (!active) { start = null; return; }
+    start = null; active = false;
+    if (e.type === 'touchcancel' || pull < NEED) return hide();
+    busy = true; ind.classList.remove('drag'); ind.classList.add('busy'); show(NEED, true);
+    try { await pullRefresh(); } catch (err) { toast('重新整理失敗：' + err.message); }
+    busy = false; hide();
+  };
+  document.addEventListener('touchend', end);
+  document.addEventListener('touchcancel', end);
+}
+
 async function boot() {
+  initPullRefresh();
+  syncBack();   // 整頁重新載入後，把留下的紀錄對齊回來
   // 讓手機可以「安裝到主畫面」；sw.js 不快取任何東西
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
   buildChrome();
@@ -843,9 +917,14 @@ function openDrawer(id) {
   $('#drawer').classList.add('open');
   $('#drawer').setAttribute('aria-hidden', 'false');
   $('#backdrop').classList.add('show');
+  syncBack();
 }
 function closeDrawer() {
+  // 用返回鍵關閉時，文字框可能還沒失去焦點；先讓它觸發 change 存檔，才不會漏掉正在打的字
+  const d = $('#drawer'), act = document.activeElement;
+  if (ui.editingId && d.contains(act) && store.items.some(x => x.id === ui.editingId)) act.blur();
   ui.editingId = null;
+  syncBack();
   destroyPlayer();
   $('#drawer').classList.remove('open');
   $('#drawer').setAttribute('aria-hidden', 'true');
@@ -1382,8 +1461,9 @@ function openModal(title, body, cls = '') {
     h('div', { class: 'modal-head' }, h('b', {}, title), h('button', { class: 'btn icon', onclick: closeModal }, '✕')),
     h('div', { class: 'modal-body' }, body));
   host.replaceChildren(h('div', { class: 'modal-bg', onclick: e => { if (e.target === e.currentTarget) closeModal(); } }, m));
+  syncBack();
 }
-function closeModal() { $('#modalHost').replaceChildren(); }
+function closeModal() { $('#modalHost').replaceChildren(); syncBack(); }
 
 function openSetup(reason) {
   const token = h('input', { type: 'password', value: reason ? '' : cfg.token, placeholder: 'github_pat_…', autocomplete: 'off' });
