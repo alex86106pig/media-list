@@ -717,27 +717,60 @@ label.steam-row { align-items: center; justify-content: flex-start; }
 .view-toolbar .btn.sm, .btn.sm { border-radius: 999px; padding: 5px 14px; }
 .btn.sm.primary { background: #f2c14e; color: #1a1405; border-color: #f2c14e; }
 
-/* ---------- 海報牆 ---------- */
-.poster-toolbar { justify-content: space-between; padding: 4px 22px 10px; }
-.poster-count { color: var(--muted); font-size: 15px; }
-.poster-tools { display: inline-flex; align-items: center; gap: 10px; }
-.poster-range { accent-color: #f2c14e; }
-.poster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--cw, 190px), 100%), 1fr)); gap: 26px 18px; padding: 0 22px 26px; align-items: start; }
-.poster-card { cursor: pointer; }
-.poster-card .cover.poster { border-radius: 12px; }
-.poster-card:hover .cover { outline: 2px solid #f2c14e; outline-offset: 2px; }
-.poster-tiers { position: absolute; top: 7px; left: 7px; z-index: 2; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
-.poster-tier { display: inline-flex; align-items: center; gap: 4px; background: rgba(8,10,18,.72); border-radius: 999px; padding: 2px 7px 2px 3px; backdrop-filter: blur(3px); }
-.poster-card .imdb-badge { top: 7px; right: 7px; background: rgba(8,10,18,.72); color: #f5c518; font-size: 13.5px; padding: 3px 8px; }
-.poster-card .imdb-badge b { background: transparent; color: #f5c518; padding: 0; font-size: 12px; }
-.poster-status { position: absolute; left: 7px; bottom: 7px; z-index: 2; background: rgba(8,10,18,.78); color: #fff; font-size: 12.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
-.poster-title { font-family: Georgia, "Noto Serif TC", "Songti TC", serif; font-size: 17.5px; font-weight: 700; margin-top: 10px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.poster-meta { display: inline-block; margin-top: 6px; background: var(--panel2); color: var(--muted); font-size: 13px; padding: 3px 12px; border-radius: 999px; font-variant-numeric: tabular-nums; }
+/* ---------- 抽屜樣式切換：原本 / A 經典海報欄 / B 沉浸式橫幅 ---------- */
+.style-switch { display: inline-flex; flex: none; align-self: center; background: var(--panel2); border-radius: 999px; padding: 3px; gap: 2px; }
+.style-switch button { border: 0; background: transparent; color: var(--muted); border-radius: 999px; padding: 4px 12px; font-size: 13px; cursor: pointer; }
+.style-switch button.on { background: #f2c14e; color: #1a1405; font-weight: 800; }
+.drawer-hero { display: none; }
+.drawer.style-a, .drawer.style-b { width: min(var(--drawer-w, 700px), 100vw); }
+.drawer.style-a .title-input, .drawer.style-b .title-input {
+  font-family: Georgia, "Noto Serif TC", "Songti TC", serif; font-size: 30px; font-weight: 800; line-height: 1.25;
+}
+.drawer.style-a .drawer-head, .drawer.style-b .drawer-head { align-items: flex-start; padding: 18px 20px 8px; border-bottom: 0; }
+.drawer.style-a .drawer-body, .drawer.style-b .drawer-body { padding: 12px 20px 22px; gap: 16px; }
+/* 欄位變小格膠囊 */
+.drawer.style-a .field, .drawer.style-b .field { background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 8px 12px; }
+.drawer.style-a .field input, .drawer.style-a .field select, .drawer.style-a .field textarea,
+.drawer.style-b .field input, .drawer.style-b .field select, .drawer.style-b .field textarea {
+  background: transparent; border: 0; padding: 2px 0; font-size: 16px; font-weight: 600;
+}
+.drawer.style-a .field input:focus, .drawer.style-a .field select:focus, .drawer.style-a .field textarea:focus,
+.drawer.style-b .field input:focus, .drawer.style-b .field select:focus, .drawer.style-b .field textarea:focus { outline: none; }
+.drawer.style-a .person, .drawer.style-b .person { border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
+.drawer.style-a .themes-sec, .drawer.style-b .themes-sec { border-radius: 999px; padding: 10px 18px; }
+
+/* A：左大封面、右欄位 */
+.drawer.style-a .drawer-body { display: grid; grid-template-columns: 216px minmax(0, 1fr); align-content: start; }
+.drawer.style-a .drawer-body > .cover-edit { grid-column: 1; grid-template-columns: 1fr; }
+.drawer.style-a .drawer-body > .grid2:not(.scores-sec) { grid-column: 2; align-content: start; }
+.drawer.style-a .drawer-body > *:not(.cover-edit):not(.grid2) { grid-column: 1 / -1; }
+.drawer.style-a .drawer-body > .scores-sec { grid-column: 1 / -1; }
+.drawer.style-a .cover.poster.big { border-radius: 14px; }
+
+/* B：沉浸式橫幅 */
+.drawer.style-b .drawer-hero {
+  display: block; position: relative; height: 320px; margin: -12px -20px 0; overflow: hidden; flex: none;
+}
+.drawer.style-b .cover.hero-cover { position: absolute; inset: 0; }
+.drawer.style-b .hero-shade { position: absolute; inset: 0; background: linear-gradient(to top, var(--panel) 4%, transparent 55%); }
+.drawer.style-b .hero-text { position: absolute; left: 20px; right: 20px; bottom: 14px; z-index: 2; }
+.drawer.style-b .hero-title {
+  font-family: Georgia, "Noto Serif TC", "Songti TC", serif; font-size: 40px; font-weight: 800; line-height: 1.2;
+  color: #fff; text-shadow: 0 2px 14px rgba(0,0,0,.65);
+}
+.drawer.style-b .hero-meta { display: flex; align-items: center; gap: 10px; margin-top: 8px; color: #e8ecf6; font-size: 14px; }
+.drawer.style-b .hero-meta .imdb-badge { position: static; background: #f5c518; color: #000; }
+.drawer.style-b .hero-status { position: static; }
+.drawer.style-b .drawer-body > .cover-edit { display: none; }
+.drawer.style-b .title-input { font-size: 18px; }
+
+/* 手機（直式）：A 封面縮小靠左、欄位在右；B 橫幅變矮 */
 @media (max-width: 760px) {
-  .topbar { padding: 10px 12px 6px; gap: 10px; }
-  .brand-name { font-size: 20px; }
-  .tab { padding: 6px 13px; font-size: 14px; }
-  .filters { margin: 4px 10px 10px; padding: 12px 14px; }
-  .filters input[type=search] { width: 100%; }
-  .poster-grid { padding: 0 12px 20px; gap: 20px 12px; }
+  .drawer.style-a .drawer-body { grid-template-columns: 132px minmax(0, 1fr); padding: 10px 14px 18px; gap: 12px; }
+  .drawer.style-a .drawer-body > .grid2:not(.scores-sec) { grid-template-columns: 1fr; }
+  .drawer.style-a .title-input { font-size: 24px; }
+  .drawer.style-b .drawer-hero { height: 240px; margin: -12px -14px 0; }
+  .drawer.style-b .hero-title { font-size: 30px; }
+  .drawer.style-b .drawer-body { padding: 12px 14px 18px; }
+  .drawer.style-a .drawer-head, .drawer.style-b .drawer-head { padding: 14px 14px 6px; }
 }

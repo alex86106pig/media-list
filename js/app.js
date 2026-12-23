@@ -112,7 +112,6 @@ const VIEWS = GAME ? [
   { key: 'timeline', label: '回憶錄' },
 ] : [
   { key: 'gallery', label: '首頁' },
-  { key: 'poster', label: '海報牆' },
   { key: 'board', label: '想看清單' },
   { key: 'tier', label: 'Tier List' },
   { key: 'timeline', label: '回憶錄' },
@@ -152,12 +151,11 @@ const LOCAL_MODE = params.has('local');
 const READONLY = params.has('readonly') || (!LOCAL_MODE && !cfg.token);
 
 // ---- 檢視設定（排序、顯示欄位）：這台裝置的自訂 > 共用預設（存在資料檔，所有人含唯讀訪客）> 內建 ----
-const VIEW_NAMES = GAME ? { table: '表格', board: '看板', gallery: '封面牆', timeline: '回憶錄' } : { table: '表格', board: '想看清單', gallery: '首頁', poster: '海報牆', timeline: '回憶錄' };
+const VIEW_NAMES = GAME ? { table: '表格', board: '看板', gallery: '封面牆', timeline: '回憶錄' } : { table: '表格', board: '想看清單', gallery: '首頁', timeline: '回憶錄' };
 const BUILTIN_VIEW = {
   table: { sort: [{ key: 'updatedAt', dir: -1 }], hidden: DEFAULT_HIDDEN, colW: {} },
   board: { sort: [{ key: 'updatedAt', dir: -1 }], fields: DEFAULT_CARD_FIELDS.board },
   gallery: { sort: [{ key: 'updatedAt', dir: -1 }], fields: DEFAULT_CARD_FIELDS.gallery, cardW: 160, layout: 'v' },
-  poster: { sort: [{ key: 'endDate', dir: -1 }], cardW: 190 },
   timeline: { fields: DEFAULT_CARD_FIELDS.timeline },
   // 網頁外觀：theme 主題、accent 重點色（空白 = 用主題自己的）
   site: { theme: 'navy', accent: '' },
@@ -833,7 +831,7 @@ function renderMain() {
   const main = $('#main');
   main.className = 'view-' + ui.view;
   applyCardBg();
-  const fn = { table: renderTable, board: renderBoard, gallery: renderGallery, poster: renderPoster, tier: renderTier, timeline: renderTimeline }[ui.view] || renderTable;
+  const fn = { table: renderTable, board: renderBoard, gallery: renderGallery, tier: renderTier, timeline: renderTimeline }[ui.view] || renderTable;
   // 看板重畫後（改狀態、在抽屜編輯）停在原本的捲動位置
   const old = main.querySelector('.board');
   const pos = old && ui.view === 'board' ? { by: old.dataset.by, top: old.scrollTop, left: new Map([...old.children].map(r => [r.dataset.group, r.querySelector('.bcards').scrollLeft])), seen: boardSeen(old) } : null;
@@ -1262,41 +1260,6 @@ function renderGallery() {
 }
 
 
-// ----- 海報牆（仿 Jared 影視記錄分享的版面） -----
-function renderPoster() {
-  const list = sorted(filtered(), curSort('poster'));
-  const cw = Math.max(130, Math.min(300, Number(viewOpt('poster', 'cardW')) || 190));
-  const out = h('span', { class: 'muted gw-out' }, cw + 'px');
-  const range = h('input', {
-    type: 'range', min: 130, max: 300, step: 10, value: cw, class: 'gw-range poster-range', title: '卡片寬度',
-    oninput: e => { document.querySelectorAll('.poster-grid').forEach(g => g.style.setProperty('--cw', e.target.value + 'px')); out.textContent = e.target.value + 'px'; },
-    onchange: e => setViewLocal('poster', 'cardW', Number(e.target.value)),
-  });
-  const tierChips = it => {
-    const rows = people().map(p => {
-      const sc = it[p.key + 'Score'];
-      if (!isNum(sc)) return null;
-      if (isHidden(it, p.key)) return h('span', { class: 'poster-tier locked-badge', title: `你還沒評分，先隱藏${p.name}的評分` }, avatar(p, 'xs'), '🔒');
-      return h('span', { class: 'poster-tier', title: `${p.name} ${sc}` }, avatar(p, 'xs'), tierBadge(sc));
-    }).filter(Boolean);
-    return rows.length ? h('div', { class: 'poster-tiers' }, rows) : null;
-  };
-  const grid = h('div', { class: 'poster-grid', style: { '--cw': cw + 'px' } }, list.map(it => {
-    const date = endOf(it) || startOf(it);
-    const meta = [it.category, date ? slashDate(date) : ''].filter(Boolean).join(' ・ ');
-    return h('div', { class: 'poster-card', onclick: () => openDrawer(it.id) },
-      h('div', { class: 'poster-wrap' }, coverEl(it, 'poster'), tierChips(it), imdbBadge(it),
-        it.status && !isDone(it.status) ? h('span', { class: 'poster-status' }, it.status) : null),
-      h('div', { class: 'poster-title', title: it.title }, it.title),
-      meta ? h('span', { class: 'poster-meta' }, meta) : null);
-  }));
-  return h('div', { class: 'poster-view' },
-    h('div', { class: 'view-toolbar poster-toolbar' },
-      h('span', { class: 'poster-count' }, `全部 ${list.length} ${T.unit}`),
-      h('span', { class: 'poster-tools' }, sortBtn('poster'), h('span', { class: 'muted' }, '卡片寬度'), range, out)),
-    grid, list.length ? null : h('div', { class: 'empty' }, '沒有符合的' + T.thing));
-}
-
 // ----- Tier List -----
 function renderTier() {
   const p = GAME ? 'xu' : ui.tierPerson;
@@ -1465,6 +1428,23 @@ document.addEventListener('mousedown', e => { mouseHeld = !(e.target.closest && 
 document.addEventListener('mouseup', () => { mouseHeld = false; if (redrawTimer) redrawLater(0); }, true);
 function redrawLater(ms) { clearTimeout(redrawTimer); redrawTimer = setTimeout(() => { redrawTimer = 0; mouseHeld = false; if (ui.editingId) refreshDrawer(); }, ms); }
 
+
+// 抽屜樣式：orig 原本、a 經典海報欄、b 沉浸式橫幅；手動切換，記在這台裝置
+const drawerStyle = () => ['orig', 'a', 'b'].includes(LS.get('drawerStyle', 'a')) ? LS.get('drawerStyle', 'a') : 'a';
+function styleSwitch() {
+  const cur = drawerStyle();
+  return h('div', { class: 'style-switch', title: '抽屜樣式' },
+    [['orig', '原本'], ['a', 'A'], ['b', 'B']].map(([k, l]) => h('button', {
+      type: 'button', class: cur === k ? 'on' : '',
+      onclick: () => { LS.set('drawerStyle', k); refreshDrawer(); },
+    }, l)));
+}
+const drawerHero = it => h('div', { class: 'drawer-hero' }, coverEl(it, 'hero-cover'),
+  h('div', { class: 'hero-shade' }),
+  h('div', { class: 'hero-text' }, h('div', { class: 'hero-title' }, it.title || '（未命名）'),
+    h('div', { class: 'hero-meta' }, imdbBadge(it), it.status ? h('span', { class: 'poster-status hero-status' }, it.status) : null,
+      [it.category, it.origin].filter(Boolean).join(' ・ '))));
+
 function refreshDrawer() {
   if (mouseHeld) return redrawLater(600);
   const it = getItem(ui.editingId);
@@ -1524,8 +1504,10 @@ function refreshDrawer() {
     draft ? h('div', { class: 'drawer-head' }, h('b', { class: 'draft-head' }, '新增' + T.thing), h('button', { type: 'button', class: 'btn icon', onclick: closeDrawer, title: '關閉（Esc）' }, '✕')) :
     h('div', { class: 'drawer-head' },
       h('input', { class: 'title-input', value: it.title || '', onchange: e => { set('title', e.target.value.trim()); } }),
+      styleSwitch(),
       h('button', { class: 'btn icon', onclick: closeDrawer, title: '關閉（Esc）' }, '✕')),
     h('div', { class: 'drawer-body' },
+      drawerHero(it),
       titleRow,
       coverBox,
       GAME ? h('div', { class: 'grid2' },
@@ -1600,8 +1582,10 @@ function viewDrawer(it, d) {
   ]).filter(([, v]) => v);
   mountDrawer(d, it,
     h('div', { class: 'drawer-head' }, h('div', { class: 'title-input view-title' }, it.title || '（未命名）'),
+      styleSwitch(),
       h('button', { class: 'btn icon', onclick: closeDrawer, title: '關閉（Esc）' }, '✕')),
     h('div', { class: 'drawer-body' },
+      drawerHero(it),
       h('div', { class: 'cover-edit' }, coverEl(it, 'poster big'),
         h('div', { class: 'view-side' },
           h('div', { class: 'meta' }, SELECT_KEYS.map(k => optPill(k, it[k]))),
@@ -1682,6 +1666,8 @@ function drawerGrip(d) {
 }
 
 function mountDrawer(d, it, ...parts) {
+  d.classList.remove('style-orig', 'style-a', 'style-b');
+  d.classList.add('style-' + drawerStyle());
   const grip = drawerGrip(d);
   // 同一部作品重畫時留在原本的捲動位置
   const top = d.dataset.item === it.id ? d.querySelector('.drawer-body')?.scrollTop || 0 : 0;
