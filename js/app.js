@@ -947,7 +947,7 @@ function mobileRow(it, top) {
   return h('div', { class: 'mrow', style: { top: top + 'px', height: MROW_H + 'px' }, onclick: () => openDrawer(it.id) },
     coverEl(it, 'mini'),
     h('div', { class: 'mrow-main' },
-      h('div', { class: 'btitle' }, it.title || '（未命名）', musicMark(it)),
+      h('div', { class: 'btitle' }, it.title || '（未命名）'),
       h('div', { class: 'meta' }, optPill('status', it.status), optPill(GAME ? 'platform' : 'category', GAME ? it.platform : it.category), it.season ? h('span', { class: 'meta-t' }, it.season) : null, GAME && hoursOf(it) != null ? h('span', { class: 'meta-t' }, hoursOf(it) + ' 小時') : null),
       h('div', { class: 'bscores' }, scores)));
 }
@@ -1017,7 +1017,7 @@ function tableRow(it, cols, tpl, top) {
   const cell = c => {
     switch (c.key) {
       case 'cover': return coverEl(it, 'thumb');
-      case 'title': return h('span', { class: 'title-cell' }, it.title || '（未命名）', musicMark(it));
+      case 'title': return h('span', { class: 'title-cell' }, it.title || '（未命名）');
       case 'status': if (READONLY) return optPill('status', it.status) || '';
         return h('select', {
         class: 'status-sel c-' + (it.status ? colorOf('status', it.status) : 'default'), value: it.status || '',
@@ -1218,7 +1218,7 @@ function boardCard(it, keys, group) {
   }, h('option', { value: '' }, '未分類'), opts(group).map(g => h('option', { value: g }, g)));
   const el = h('div', cardProps(it, 'bcard', { draggable: READONLY ? null : 'true', dataset: { id: it.id } }),
     h('div', { class: 'poster-wrap' }, coverEl(it, 'poster'), scoreBadges(it), imdbBadge(it)),
-    h('div', { class: 'bmeta' }, h('div', { class: titleCls(it.title), title: it.title }, it.title, musicMark(it)),
+    h('div', { class: 'bmeta' }, h('div', { class: titleCls(it.title), title: it.title }, it.title),
       cardBody(it, GAME ? keys : keys.filter(k => k !== 'xuScore' && k !== 'zhuScore')), READONLY ? null : move));
   el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', it.id); el.classList.add('dragging'); setTimeout(() => el.closest('.board-view')?.classList.add('is-dragging'), 0); });
   el.addEventListener('dragend', () => { el.classList.remove('dragging'); el.closest('.board-view')?.classList.remove('is-dragging'); });
@@ -1252,7 +1252,7 @@ function renderGallery() {
   const cw = Math.max(GW[layout][0], Math.min(GW[layout][1], Number(viewOpt('gallery', 'cardW')) || 160));
   const grid = h('div', { class: 'gallery ' + layout, style: { '--cw': cw + 'px' } }, list.map(it => h('div', cardProps(it, 'gcard'),
     h('div', { class: 'poster-wrap' }, coverEl(it, 'poster'), scoreBadges(it), imdbBadge(it)),
-    h('div', { class: 'gmeta' }, h('div', { class: titleCls(it.title), title: it.title }, it.title, musicMark(it)),
+    h('div', { class: 'gmeta' }, h('div', { class: titleCls(it.title), title: it.title }, it.title),
       cardBody(it, GAME ? keys : keys.filter(k => k !== 'xuScore' && k !== 'zhuScore'))))));
   return h('div', { class: 'gallery-view' }, h('div', { class: 'view-toolbar' }, sortBtn('gallery'), fieldsBtn('gallery'), cardBgBtn(), h('span', { class: 'sep' }), galleryControls(() => {})), grid, list.length ? null : h('div', { class: 'empty' }, '沒有符合的' + T.thing));
 }
@@ -1324,10 +1324,11 @@ function renderTimeline() {
         h('div', { class: 'month-items' }, its.map(it => h('div', cardProps(it, 'mem'),
           coverEl(it, 'poster'),
           h('div', { class: 'mem-meta' },
-            h('div', { class: titleCls(it.title), title: it.title }, it.title, musicMark(it)),
+            h('div', { class: 'mem-head' },
+              h('div', { class: 'mem-title', title: it.title }, it.title),
+              GAME ? null : h('div', { class: 'mem-scores' }, scoreBadges(it), imdbBadge(it))),
             h('div', { class: 'gsub' }, endOf(it).slice(5).replace('-', '/'), !startOf(it) || startOf(it) === endOf(it) ? '' : GAME ? `（第一次 ${startOf(it).replaceAll('-', '/')}）` : `（${it.startDate.slice(5).replace('-', '/')} 開始）`),
-            cardBody(it, GAME ? keys : keys.filter(k => k !== 'xuScore' && k !== 'zhuScore'))),
-          GAME ? null : h('div', { class: 'mem-scores' }, scoreBadges(it), imdbBadge(it))))))));
+            cardBody(it, GAME ? keys : keys.filter(k => k !== 'xuScore' && k !== 'zhuScore')))))))));
   });
   return h('div', { class: 'timeline-view' }, h('div', { class: 'view-toolbar flush' }, fieldsBtn('timeline'), cardBgBtn()), years.length ? years : h('div', { class: 'empty' }, GAME ? '還沒有「最近一次遊玩」的日期。Steam 遊戲可以在 ⚙ 設定打開「遊玩日期」自動抓。' : `還沒有填「${T.end}」的${T.thing}`));
 }
@@ -1613,7 +1614,6 @@ const parseSec = v => { const t = String(v || '').trim(); if (!t) return 0; cons
 const themesOf = it => (it.themes || []).filter(t => t && (t.url || t.title));
 const playable = it => (it.themes || []).filter(t => t && mediaOf(t.url));
 const defaultKind = it => /動畫/.test(it.category || '') ? '片頭曲' : '主題曲';
-const musicMark = it => playable(it).length ? h('span', { class: 'music-mark', title: '有主題曲' }, '🎵') : null;
 
 // 抽屜內容掛載：播放器列留在原處（iframe 一被移出畫面就會重載、音樂中斷），只換掉其他部分
 // 抽屜寬度：拖左邊緣調整，雙擊恢復；記在這台裝置
