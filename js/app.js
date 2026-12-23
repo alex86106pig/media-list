@@ -851,6 +851,9 @@ function renderEmpty(msg) { $('#main').replaceChildren(h('div', { class: 'empty'
 
 const fieldsBtn = view => h('button', { class: 'btn ghost sm fields-btn', onclick: () => openFieldPicker(view) }, '⚙ 顯示設定', isCustom(view, DISPLAY_KEYS[view]) ? ' •' : '');
 
+// 日期顯示用斜線：2026/12/23
+const slashDate = d => String(d || '').replaceAll('-', '/');
+
 // 卡片內容：依該檢視設定的欄位組出來
 function cardBody(it, keys) {
   const meta = []; const scores = []; const notes = []; let tags = null;
@@ -861,8 +864,8 @@ function cardBody(it, keys) {
       case 'season': case 'premiere': case 'developer': case 'released': if (it[k]) meta.push(h('span', { class: 'meta-t' }, it[k])); break;
       case 'episodes': if (isNum(it.episodes)) meta.push(h('span', { class: 'meta-t' }, it.episodes + ' 集')); break;
       case 'hours': { const v = hoursOf(it); if (v != null) meta.push(h('span', { class: 'meta-t' }, v + ' 小時')); break; }
-      case 'startDate': if (startOf(it)) meta.push(h('span', { class: 'meta-t' }, (GAME ? '第一次 ' : '開始 ') + startOf(it))); break;
-      case 'endDate': if (endOf(it)) meta.push(h('span', { class: 'meta-t' }, T.done + ' ' + endOf(it))); break;
+      case 'startDate': if (startOf(it)) meta.push(h('span', { class: 'meta-t' }, (GAME ? '第一次 ' : '開始 ') + slashDate(startOf(it)))); break;
+      case 'endDate': if (endOf(it)) meta.push(h('span', { class: 'meta-t' }, slashDate(endOf(it)))); break;
       case 'tags': if (it.tags && it.tags.length) tags = h('div', { class: 'tags' }, it.tags.map(t => optPill('tags', t))); break;
       case 'xuScore': case 'zhuScore': {
         if (!isNum(it[k])) break;
@@ -1224,14 +1227,29 @@ const imdbBadge = it => (!GAME && isNum(it.imdbScore))
       h('b', {}, 'IMDb'), Number(it.imdbScore).toFixed(1))
   : null;
 
+// 兩人評分徽章（封面左上角）；防偷看時只顯示鎖，不露分數
+function scoreBadges(it) {
+  if (GAME) return null;
+  const rows = people().map(p => {
+    const sc = it[p.key + 'Score'];
+    if (!isNum(sc)) return null;
+    if (isHidden(it, p.key)) return h('span', { class: 'score-badge locked-badge', title: `你還沒評分，先隱藏${p.name}的評分` }, avatar(p, 'xs'), '🔒');
+    return h('span', { class: 'score-badge', title: `${p.name} ${sc}` }, avatar(p, 'xs'), h('b', {}, sc));
+  }).filter(Boolean);
+  return rows.length ? h('div', { class: 'score-badges' }, rows) : null;
+}
+// 標題字級依長度縮放：短標題大字、長標題自動縮小不超出卡片
+const titleCls = t => 'gtitle' + ((t || '').length > 16 ? ' t-xl' : (t || '').length > 11 ? ' t-lg' : (t || '').length > 7 ? ' t-md' : '');
+
 function renderGallery() {
   const list = sorted(filtered(), curSort('gallery'));
   const keys = cardFields('gallery');
   const layout = viewOpt('gallery', 'layout') === 'h' ? 'h' : 'v';
   const cw = Math.max(GW[layout][0], Math.min(GW[layout][1], Number(viewOpt('gallery', 'cardW')) || 160));
   const grid = h('div', { class: 'gallery ' + layout, style: { '--cw': cw + 'px' } }, list.map(it => h('div', cardProps(it, 'gcard'),
-    h('div', { class: 'poster-wrap' }, coverEl(it, 'poster'), imdbBadge(it)),
-    h('div', { class: 'gmeta' }, h('div', { class: 'gtitle' }, it.title, musicMark(it)), cardBody(it, keys)))));
+    h('div', { class: 'poster-wrap' }, coverEl(it, 'poster'), scoreBadges(it), imdbBadge(it)),
+    h('div', { class: 'gmeta' }, h('div', { class: titleCls(it.title), title: it.title }, it.title, musicMark(it)),
+      cardBody(it, GAME ? keys : keys.filter(k => k !== 'xuScore' && k !== 'zhuScore'))))));
   return h('div', { class: 'gallery-view' }, h('div', { class: 'view-toolbar' }, sortBtn('gallery'), fieldsBtn('gallery'), cardBgBtn(), h('span', { class: 'sep' }), galleryControls(() => {})), grid, list.length ? null : h('div', { class: 'empty' }, '沒有符合的' + T.thing));
 }
 
