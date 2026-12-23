@@ -69,6 +69,7 @@ const COLUMNS = GAME ? [
   { key: 'zhuScore', label: () => pname('zhu') + '評分', w: 76, num: true },
   { key: 'zhuTier', label: () => pname('zhu') + ' Tier', w: 66 },
   { key: 'zhuNote', label: () => pname('zhu') + '的簡評', w: 240 },
+  { key: 'imdbScore', label: 'IMDb', w: 84, num: true },
   { key: 'startDate', label: '觀看日期', w: 100 },
   { key: 'endDate', label: '看完日期', w: 100 },
   { key: 'notes', label: '備註', w: 200 },
@@ -854,6 +855,26 @@ const fieldsBtn = view => h('button', { class: 'btn ghost sm fields-btn', onclic
 // 日期顯示用斜線：2026/12/23
 const slashDate = d => String(d || '').replaceAll('-', '/');
 
+// IMDb 分數徽章（封面右上角）；分數由資料 repo 每日用 IMDb 官方資料集更新
+const imdbBadge = it => (!GAME && isNum(it.imdbScore))
+  ? h('span', { class: 'imdb-badge', title: `IMDb ${Number(it.imdbScore).toFixed(1)}${isNum(it.imdbVotes) ? `（${Number(it.imdbVotes).toLocaleString()} 票）` : ''}` },
+      h('b', {}, 'IMDb'), Number(it.imdbScore).toFixed(1))
+  : null;
+
+// 兩人評分徽章（封面左上角）；防偷看時只顯示鎖，不露分數
+function scoreBadges(it) {
+  if (GAME) return null;
+  const rows = people().map(p => {
+    const sc = it[p.key + 'Score'];
+    if (!isNum(sc)) return null;
+    if (isHidden(it, p.key)) return h('span', { class: 'score-badge locked-badge', title: `你還沒評分，先隱藏${p.name}的評分` }, avatar(p, 'xs'), '🔒');
+    return h('span', { class: 'score-badge', title: `${p.name} ${sc}` }, avatar(p, 'xs'), scoreView(sc, 28));
+  }).filter(Boolean);
+  return rows.length ? h('div', { class: 'score-badges' }, rows) : null;
+}
+// 標題字級依長度縮放：短標題大字、長標題自動縮小不超出卡片
+const titleCls = t => 'gtitle' + ((t || '').length > 16 ? ' t-xl' : (t || '').length > 11 ? ' t-lg' : (t || '').length > 7 ? ' t-md' : '');
+
 // 卡片內容：依該檢視設定的欄位組出來
 function cardBody(it, keys) {
   const meta = []; const scores = []; const notes = []; let tags = null;
@@ -1005,10 +1026,12 @@ function tableRow(it, cols, tpl, top) {
       }, h('option', { value: '' }, '—'), opts('status').map(s => h('option', { value: s }, s)), it.status && !opts('status').includes(it.status) ? h('option', { value: it.status }, it.status) : null);
       case 'category': case 'origin': case 'popularity': case 'platform': return optPill(c.key, it[c.key]) || '';
       case 'ach': return achView(it) || (steamOf(it).noAch ? h('span', { class: 'muted small' }, '沒有成就') : '');
-      case 'startDate': return startOf(it) || '';
-      case 'endDate': return endOf(it) || '';
+      case 'startDate': return slashDate(startOf(it));
+      case 'endDate': return slashDate(endOf(it));
       case 'tags': return h('span', { class: 'tags' }, (it.tags || []).map(t => optPill('tags', t)));
       case 'hours': { const v = hoursOf(it); return v == null ? '' : v + ' h'; }
+      case 'imdbScore': return isNum(it.imdbScore)
+        ? h('span', { class: 'imdb-cell', title: isNum(it.imdbVotes) ? `${Number(it.imdbVotes).toLocaleString()} 票` : '' }, h('b', {}, 'IMDb'), Number(it.imdbScore).toFixed(1)) : '';
       case 'xuScore': case 'zhuScore': case 'xuTier': case 'zhuTier': {
         const pk = ownerOf(c.key); const sc = it[pk + 'Score'];
         if (!isNum(sc)) return '';
@@ -1194,8 +1217,9 @@ function boardCard(it, keys, group) {
     onchange: e => { e.stopPropagation(); const v = e.target.value; if (group === 'status') applyStatus(it, v); else { store.upsert({ ...it, [group]: v }); renderMain(); } },
   }, h('option', { value: '' }, '未分類'), opts(group).map(g => h('option', { value: g }, g)));
   const el = h('div', cardProps(it, 'bcard', { draggable: READONLY ? null : 'true', dataset: { id: it.id } }),
-    coverEl(it, 'mini'),
-    h('div', { class: 'bmeta' }, h('div', { class: 'btitle' }, it.title, musicMark(it)), cardBody(it, keys), READONLY ? null : move));
+    h('div', { class: 'poster-wrap' }, coverEl(it, 'poster'), scoreBadges(it), imdbBadge(it)),
+    h('div', { class: 'bmeta' }, h('div', { class: titleCls(it.title), title: it.title }, it.title, musicMark(it)),
+      cardBody(it, GAME ? keys : keys.filter(k => k !== 'xuScore' && k !== 'zhuScore')), READONLY ? null : move));
   el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', it.id); el.classList.add('dragging'); setTimeout(() => el.closest('.board-view')?.classList.add('is-dragging'), 0); });
   el.addEventListener('dragend', () => { el.classList.remove('dragging'); el.closest('.board-view')?.classList.remove('is-dragging'); });
   return el;
@@ -1220,26 +1244,6 @@ function galleryControls(after) {
   }, label);
   return h('span', { class: 'gw' }, seg('v', '▯ 直式'), seg('h', '▭ 橫式'), h('span', { class: 'muted' }, '寬度'), range, out);
 }
-
-// IMDb 分數徽章（封面右上角）；分數由資料 repo 每日用 IMDb 官方資料集更新
-const imdbBadge = it => (!GAME && isNum(it.imdbScore))
-  ? h('span', { class: 'imdb-badge', title: `IMDb ${Number(it.imdbScore).toFixed(1)}${isNum(it.imdbVotes) ? `（${Number(it.imdbVotes).toLocaleString()} 票）` : ''}` },
-      h('b', {}, 'IMDb'), Number(it.imdbScore).toFixed(1))
-  : null;
-
-// 兩人評分徽章（封面左上角）；防偷看時只顯示鎖，不露分數
-function scoreBadges(it) {
-  if (GAME) return null;
-  const rows = people().map(p => {
-    const sc = it[p.key + 'Score'];
-    if (!isNum(sc)) return null;
-    if (isHidden(it, p.key)) return h('span', { class: 'score-badge locked-badge', title: `你還沒評分，先隱藏${p.name}的評分` }, avatar(p, 'xs'), '🔒');
-    return h('span', { class: 'score-badge', title: `${p.name} ${sc}` }, avatar(p, 'xs'), h('b', {}, sc));
-  }).filter(Boolean);
-  return rows.length ? h('div', { class: 'score-badges' }, rows) : null;
-}
-// 標題字級依長度縮放：短標題大字、長標題自動縮小不超出卡片
-const titleCls = t => 'gtitle' + ((t || '').length > 16 ? ' t-xl' : (t || '').length > 11 ? ' t-lg' : (t || '').length > 7 ? ' t-md' : '');
 
 function renderGallery() {
   const list = sorted(filtered(), curSort('gallery'));
@@ -1278,7 +1282,9 @@ function renderTier() {
     return h('div', { class: 'tier-row' },
       h('div', { class: 'tier-label', style: { background: t.color } }, h('b', {}, t.label), t.desc ? h('small', {}, t.desc) : null),
       h('div', { class: 'tier-items' }, items.length ? items.map(it => h('div', { class: 'tier-item', title: isAvg ? `${it.title}（平均 ${val(it)}：${people().map(pp => pp.name + ' ' + it[pp.key + 'Score']).join('、')}）` : `${it.title}（${val(it)}）`, onclick: () => openDrawer(it.id) },
-        coverEl(it, 'poster'), h('span', { class: 'tier-score' }, scoreRing(val(it), 30)), h('div', { class: 'tier-name' }, it.title))) : h('span', { class: 'muted' }, '—')));
+        h('div', { class: 'poster-wrap' }, coverEl(it, 'poster'),
+          h('span', { class: 'tier-score' }, scoreView(val(it), 30)), imdbBadge(it)),
+        h('div', { class: 'tier-name', title: it.title }, it.title))) : h('span', { class: 'muted' }, '—')));
   });
   const hiddenNote = hiddenCount ? h('div', { class: 'note-box lock-note' },
     `🔒 還有 ${hiddenCount} 部${isAvg ? '對方' : pname(p)}評過、但你（${pname(me())}）還沒評分的作品，先不顯示。`,
@@ -1316,11 +1322,11 @@ function renderTimeline() {
             (() => { const hm = its.reduce((a, it) => a + (hoursOf(it) || 0), 0); return hm ? h('span', {}, Math.round(hm) + ' 小時') : null; })(),
             people().map(pp => { const v = avg(its, pp.key + 'Score'); return v === '—' ? null : h('span', { class: 'mstat-p' }, avatar(pp, 'xs'), v); }))),
         h('div', { class: 'month-items' }, its.map(it => h('div', cardProps(it, 'mem'),
-          coverEl(it, 'poster'),
+          h('div', { class: 'poster-wrap' }, coverEl(it, 'poster'), scoreBadges(it), imdbBadge(it)),
           h('div', { class: 'mem-meta' },
-            h('div', { class: 'gtitle' }, it.title, musicMark(it)),
+            h('div', { class: titleCls(it.title), title: it.title }, it.title, musicMark(it)),
             h('div', { class: 'gsub' }, endOf(it).slice(5).replace('-', '/'), !startOf(it) || startOf(it) === endOf(it) ? '' : GAME ? `（第一次 ${startOf(it).replaceAll('-', '/')}）` : `（${it.startDate.slice(5).replace('-', '/')} 開始）`),
-            cardBody(it, keys))))))));
+            cardBody(it, GAME ? keys : keys.filter(k => k !== 'xuScore' && k !== 'zhuScore')))))))));
   });
   return h('div', { class: 'timeline-view' }, h('div', { class: 'view-toolbar flush' }, fieldsBtn('timeline'), cardBgBtn()), years.length ? years : h('div', { class: 'empty' }, GAME ? '還沒有「最近一次遊玩」的日期。Steam 遊戲可以在 ⚙ 設定打開「遊玩日期」自動抓。' : `還沒有填「${T.end}」的${T.thing}`));
 }
