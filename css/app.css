@@ -652,3 +652,10 @@ label.steam-row { align-items: center; justify-content: flex-start; }
 .opt-n { min-width: 44px; text-align: right; white-space: nowrap; }
 .num-s { width: 70px; }
 @media (max-width: 720px) { .opt-n { min-width: 0; } }
+
+/* IMDb 分數徽章（首頁封面右上角） */
+.poster-wrap { position: relative; }
+.imdb-badge { position: absolute; top: 6px; right: 6px; z-index: 2; display: inline-flex; align-items: center; gap: 4px;
+  background: rgba(0,0,0,.72); color: #fff; font-size: 12px; font-weight: 700; padding: 2px 7px 2px 3px; border-radius: 6px;
+  text-shadow: 0 1px 1px rgba(0,0,0,.5); pointer-events: none; }
+.imdb-badge b { background: #f5c518; color: #000; font-size: 10px; font-weight: 800; padding: 1px 4px; border-radius: 4px; text-shadow: none; }

@@ -1,4 +1,5 @@
 // 自動查詢：TMDB（劇、電影、動畫，中文搜尋佳）＋ AniList（動畫，免金鑰，日文/英文名較準）
+// IMDb：TMDB 直接給 imdb_id；AniList 沒有，存英文名讓資料 repo 的每日同步用 IMDb 官方資料集配對
 
 const TMDB = 'https://api.themoviedb.org/3';
 const TMDB_IMG = 'https://image.tmdb.org/t/p/w342';
@@ -74,11 +75,12 @@ async function detailsTMDB(c, key, tagOptions) {
       tags: mapTags(d.genres.map(g => TMDB_GENRE_TAG[g.id]), tagOptions),
       cover: d.poster_path ? TMDB_IMG + d.poster_path : null,
       tmdb: `movie/${d.id}`,
+      imdb: d.imdb_id || '',
       zhTitle: d.title,
     };
     return { variants: [{ label: '電影', fields: { ...base, season: '全1部', episodes: 1, minutes: d.runtime || null, premiere: ym(d.release_date) } }] };
   }
-  const d = await tmdbFetch(`/tv/${c.id}`, key);
+  const d = await tmdbFetch(`/tv/${c.id}`, key, { append_to_response: 'external_ids' });
   const isAnime = d.genres.some(g => g.id === 16);
   const isReality = d.genres.some(g => g.id === 10764);
   const seasons = (d.seasons || []).filter(s => s.season_number > 0 && s.episode_count > 0);
@@ -91,6 +93,7 @@ async function detailsTMDB(c, key, tagOptions) {
     tags: mapTags(d.genres.map(g => TMDB_GENRE_TAG[g.id]), tagOptions),
     cover: d.poster_path ? TMDB_IMG + d.poster_path : null,
     tmdb: `tv/${d.id}`,
+    imdb: d.external_ids?.imdb_id || '',
     zhTitle: d.name,
   };
   const n = seasons.length;
@@ -166,6 +169,7 @@ function detailsAniList(c, tagOptions) {
     minutes: m.duration || null,
     premiere: m.startDate?.year ? `${m.startDate.year}年${m.startDate.month ? m.startDate.month + '月' : ''}` : '',
     anilist: m.id,
+    enTitle: m.title.english || m.title.romaji || '',
   };
   return { variants: [{ label: isMovie ? '電影' : '這一季', fields }], defaultIndex: 0 };
 }

@@ -1218,13 +1218,19 @@ function galleryControls(after) {
   return h('span', { class: 'gw' }, seg('v', '▯ 直式'), seg('h', '▭ 橫式'), h('span', { class: 'muted' }, '寬度'), range, out);
 }
 
+// IMDb 分數徽章（封面右上角）；分數由資料 repo 每日用 IMDb 官方資料集更新
+const imdbBadge = it => (!GAME && isNum(it.imdbScore))
+  ? h('span', { class: 'imdb-badge', title: `IMDb ${Number(it.imdbScore).toFixed(1)}${isNum(it.imdbVotes) ? `（${Number(it.imdbVotes).toLocaleString()} 票）` : ''}` },
+      h('b', {}, 'IMDb'), Number(it.imdbScore).toFixed(1))
+  : null;
+
 function renderGallery() {
   const list = sorted(filtered(), curSort('gallery'));
   const keys = cardFields('gallery');
   const layout = viewOpt('gallery', 'layout') === 'h' ? 'h' : 'v';
   const cw = Math.max(GW[layout][0], Math.min(GW[layout][1], Number(viewOpt('gallery', 'cardW')) || 160));
   const grid = h('div', { class: 'gallery ' + layout, style: { '--cw': cw + 'px' } }, list.map(it => h('div', cardProps(it, 'gcard'),
-    coverEl(it, 'poster'),
+    h('div', { class: 'poster-wrap' }, coverEl(it, 'poster'), imdbBadge(it)),
     h('div', { class: 'gmeta' }, h('div', { class: 'gtitle' }, it.title, musicMark(it)), cardBody(it, keys)))));
   return h('div', { class: 'gallery-view' }, h('div', { class: 'view-toolbar' }, sortBtn('gallery'), fieldsBtn('gallery'), cardBgBtn(), h('span', { class: 'sep' }), galleryControls(() => {})), grid, list.length ? null : h('div', { class: 'empty' }, '沒有符合的' + T.thing));
 }
@@ -1470,13 +1476,15 @@ function refreshDrawer() {
         field('集數', num('episodes', { min: 0, step: 1 })),
         field('單集分鐘', num('minutes', { min: 0, step: 1 }), h('small', { class: 'muted' }, hrs == null ? '' : `總需 ${hrs} 小時`)),
         field('觀看日期', date('startDate')),
-        field('看完日期', date('endDate'))),
+        field('看完日期', date('endDate')),
+        field('IMDb ID', text('imdb', 'tt1234567（自動查詢會帶入，配錯可改）'),
+          h('small', { class: 'muted' }, isNum(it.imdbScore) ? `IMDb ${Number(it.imdbScore).toFixed(1)}${isNum(it.imdbVotes) ? ` · ${Number(it.imdbVotes).toLocaleString()} 票` : ''}（每日自動更新）` : '分數會在每日同步時自動補上'))),
       h('div', { class: 'field' }, h('span', { class: 'flabel' }, optLabel('tags')), tagBox),
       h('div', { class: 'grid2 scores-sec' }, orderedPeople().map(scoreBlock)),
       h('div', { class: 'field themes-sec' }, h('span', { class: 'flabel' }, '🎵 主題曲'), themeBox),
       field('備註', h('textarea', { rows: 3, class: 'autogrow', onchange: e => set('notes', e.target.value.trim()) }, it.notes || '')),
       draft ? null : h('div', { class: 'drawer-foot' },
-        h('span', { class: 'muted' }, it.steam ? h('span', {}, steamLink(it), it.steamOff ? [' ', h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { set('steamOff', ''); refreshDrawer(); } }, '時數改回 Steam 自動更新')] : '') : it.tmdb ? `TMDB ${it.tmdb}` : it.anilist ? `AniList ${it.anilist}` : '', it.updatedAt ? ` · 更新 ${new Date(it.updatedAt).toLocaleString('zh-TW')}` : ''),
+        h('span', { class: 'muted' }, it.steam ? h('span', {}, steamLink(it), it.steamOff ? [' ', h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { set('steamOff', ''); refreshDrawer(); } }, '時數改回 Steam 自動更新')] : '') : [it.tmdb ? `TMDB ${it.tmdb}` : it.anilist ? `AniList ${it.anilist}` : '', it.imdb ? `IMDb ${it.imdb}` : ''].filter(Boolean).join(' · '), it.updatedAt ? ` · 更新 ${new Date(it.updatedAt).toLocaleString('zh-TW')}` : ''),
         h('button', { class: 'btn danger sm', onclick: () => { if (confirm(`刪除「${it.title}」？`)) { store.remove(it.id); if (GAME && it.steam) store.setSettings({ steamSkip: [...new Set([...(store.settings.steamSkip || []), it.steam])] }); closeDrawer(); render(); toast('已刪除'); } } }, '刪除'))),
     draft ? h('div', { class: 'draft-foot' }, h('button', { type: 'button', class: 'btn ghost', onclick: closeDrawer }, '取消'), saveBtn) : null].filter(Boolean));
   requestAnimationFrame(() => d.querySelectorAll('textarea.autogrow').forEach(autoGrow));
@@ -2243,10 +2251,12 @@ function openLookup(id) {
             h('button', {
               class: 'btn primary', onclick: () => {
                 const next = { ...getItem(id) };
-                if (draft) { delete next.tmdb; delete next.anilist; }
+                if (draft) { delete next.tmdb; delete next.anilist; delete next.imdb; delete next.enTitle; }
                 for (const r of rows) if (r.cb.checked) { next[r.k] = r.val; if (draft) ui.draftFilled[r.k] = String(r.show); }
                 if (f.tmdb) next.tmdb = f.tmdb;
                 if (f.anilist) next.anilist = f.anilist;
+                if (f.imdb) next.imdb = f.imdb;
+                if (f.enTitle) next.enTitle = f.enTitle;
                 putItem(next); closeModal(); refreshDrawer();
                 if (draft) return toast('已填入，確認後按「儲存」');
                 render(); toast('已寫入'); localizeCover(id);
