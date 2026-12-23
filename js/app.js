@@ -102,12 +102,19 @@ const DEFAULT_CARD_FIELDS = GAME ? {
 };
 const labelOf = f => typeof f.label === 'function' ? f.label() : f.label;
 
-const VIEWS = [
+// 影視頁：封面牆改叫首頁放第一個，看板改叫想看清單，表格移到最後；遊戲頁維持原樣
+const VIEWS = GAME ? [
   { key: 'table', label: '表格' },
   { key: 'board', label: '看板' },
   { key: 'gallery', label: '封面牆' },
   { key: 'tier', label: 'Tier List' },
   { key: 'timeline', label: '回憶錄' },
+] : [
+  { key: 'gallery', label: '首頁' },
+  { key: 'board', label: '想看清單' },
+  { key: 'tier', label: 'Tier List' },
+  { key: 'timeline', label: '回憶錄' },
+  { key: 'table', label: '表格' },
 ];
 
 // ---------------- 狀態 ----------------
@@ -125,8 +132,10 @@ function loadFilter() {
   for (const k of MULTI_FILTERS) if (!Array.isArray(f[k])) f[k] = f[k] ? [f[k]] : [];
   return f;
 }
+// 影視頁改版後第一次進來先落在首頁（之後切換分頁照樣記住）
+if (!GAME && !LS.get('homeViewMigrated', false)) { LS.set('view', 'gallery'); LS.set('homeViewMigrated', true); }
 const ui = {
-  view: LS.get('view', 'table'),
+  view: LS.get('view', GAME ? 'table' : 'gallery'),
   filter: loadFilter(),
   tierPerson: LS.get('tierPerson', 'xu'),
   tierScope: LS.get('tierScope', 'all'),
@@ -141,7 +150,7 @@ const LOCAL_MODE = params.has('local');
 const READONLY = params.has('readonly') || (!LOCAL_MODE && !cfg.token);
 
 // ---- 檢視設定（排序、顯示欄位）：這台裝置的自訂 > 共用預設（存在資料檔，所有人含唯讀訪客）> 內建 ----
-const VIEW_NAMES = { table: '表格', board: '看板', gallery: '封面牆', timeline: '回憶錄' };
+const VIEW_NAMES = GAME ? { table: '表格', board: '看板', gallery: '封面牆', timeline: '回憶錄' } : { table: '表格', board: '想看清單', gallery: '首頁', timeline: '回憶錄' };
 const BUILTIN_VIEW = {
   table: { sort: [{ key: 'updatedAt', dir: -1 }], hidden: DEFAULT_HIDDEN, colW: {} },
   board: { sort: [{ key: 'updatedAt', dir: -1 }], fields: DEFAULT_CARD_FIELDS.board },
@@ -1110,7 +1119,7 @@ function openCardBg() {
       m === 'none' ? null : h('div', { class: 'cb-sliders' }, CARD_BG_SLIDERS.map(slider),
         h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { change({ [m]: { ...BUILTIN_VIEW.card.bg[m] } }); draw(); } }, '這個模式恢復建議值')),
       sampleBox,
-      h('div', {}, sharedFooter('card', 'bg', draw, '卡片背景的模式與各模式的數值，看板、封面牆、回憶錄都會套用')));
+      h('div', {}, sharedFooter('card', 'bg', draw, GAME ? '卡片背景的模式與各模式的數值，看板、封面牆、回憶錄都會套用' : '卡片背景的模式與各模式的數值，首頁、想看清單、回憶錄都會套用')));
   };
   const sampleBox = h('div', { class: 'cb-samples' }, samples.map(it => h('div', cardProps(it, 'bcard', { onclick: null }),
     coverEl(it, 'mini'), h('div', { class: 'bmeta' }, h('div', { class: 'btitle' }, it.title), cardBody(it, cardFields('board'))))));
