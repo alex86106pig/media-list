@@ -118,7 +118,7 @@ const LS = {
   set: (k, v) => localStorage.setItem(lsKey(k), JSON.stringify(v)),
 };
 // 篩選：這幾項都可複選，存成陣列（舊版存在本機的單選字串在這裡轉換）
-const MULTI_FILTERS = GAME ? ['status', 'platform', 'tag'] : ['status', 'category', 'origin', 'tag'];
+const MULTI_FILTERS = GAME ? ['status', 'platform', 'tag'] : ['status', 'category', 'origin', 'popularity', 'tag'];
 const emptyFilter = () => ({ q: '', ...Object.fromEntries(MULTI_FILTERS.map(k => [k, []])), tagAll: false, todo: false });
 function loadFilter() {
   const f = { ...emptyFilter(), ...LS.get('filter', {}) };
@@ -708,7 +708,7 @@ function openSortEditor(view) {
 function renderFilters() {
   const f = ui.filter;
   const save = () => { LS.set('filter', f); render(); };
-  // 狀態、類別、產地、標籤都可複選：按鈕＋下拉勾選清單，顏色用該選項的顏色
+  // 狀態、類別、產地、熱度、標籤都可複選：按鈕＋下拉勾選清單，顏色用該選項的顏色
   const multi = (key, name, listKey) => {
     const list = opts(listKey);
     if (f[key].some(v => !list.includes(v))) { f[key] = f[key].filter(v => list.includes(v)); LS.set('filter', f); }   // 選項被改名或刪掉了
