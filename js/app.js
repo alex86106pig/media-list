@@ -1322,11 +1322,12 @@ function renderTimeline() {
             (() => { const hm = its.reduce((a, it) => a + (hoursOf(it) || 0), 0); return hm ? h('span', {}, Math.round(hm) + ' 小時') : null; })(),
             people().map(pp => { const v = avg(its, pp.key + 'Score'); return v === '—' ? null : h('span', { class: 'mstat-p' }, avatar(pp, 'xs'), v); }))),
         h('div', { class: 'month-items' }, its.map(it => h('div', cardProps(it, 'mem'),
-          h('div', { class: 'poster-wrap' }, coverEl(it, 'poster'), scoreBadges(it), imdbBadge(it)),
+          coverEl(it, 'poster'),
           h('div', { class: 'mem-meta' },
             h('div', { class: titleCls(it.title), title: it.title }, it.title, musicMark(it)),
             h('div', { class: 'gsub' }, endOf(it).slice(5).replace('-', '/'), !startOf(it) || startOf(it) === endOf(it) ? '' : GAME ? `（第一次 ${startOf(it).replaceAll('-', '/')}）` : `（${it.startDate.slice(5).replace('-', '/')} 開始）`),
-            cardBody(it, GAME ? keys : keys.filter(k => k !== 'xuScore' && k !== 'zhuScore')))))))));
+            cardBody(it, GAME ? keys : keys.filter(k => k !== 'xuScore' && k !== 'zhuScore'))),
+          GAME ? null : h('div', { class: 'mem-scores' }, scoreBadges(it), imdbBadge(it))))))));
   });
   return h('div', { class: 'timeline-view' }, h('div', { class: 'view-toolbar flush' }, fieldsBtn('timeline'), cardBgBtn()), years.length ? years : h('div', { class: 'empty' }, GAME ? '還沒有「最近一次遊玩」的日期。Steam 遊戲可以在 ⚙ 設定打開「遊玩日期」自動抓。' : `還沒有填「${T.end}」的${T.thing}`));
 }
