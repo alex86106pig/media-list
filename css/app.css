@@ -20,8 +20,8 @@
   --line: #2a2a31; --accent: #6e8bff; --accent-text: #0b0b10; --shadow: 0 6px 24px rgba(0,0,0,.8); color-scheme: dark;
 }
 [data-theme=navy] {
-  --bg: #0b1220; --panel: #121c30; --panel2: #1c2942; --text: #e6edf8; --muted: #97a7c3;
-  --line: #2b3b5a; --accent: #5cb0ff; --accent-text: #06101f; --shadow: 0 6px 24px rgba(0,4,16,.6); color-scheme: dark;
+  --bg: #090e1a; --panel: #101827; --panel2: #182238; --text: #eef1f8; --muted: #93a0b8;
+  --line: #232f4a; --accent: #f2c14e; --accent-text: #1a1405; --shadow: 0 6px 24px rgba(0,4,16,.6); color-scheme: dark;
 }
 [data-theme=paper] {
   --bg: #f3ead9; --panel: #fbf5e9; --panel2: #ebe0cb; --text: #3b2f24; --muted: #6c5b49;
@@ -697,4 +697,47 @@ label.steam-row { align-items: center; justify-content: flex-start; }
   .mem { grid-template-columns: 104px 1fr; }
   .mem .cover.poster { min-height: 156px; }
   .mem-head { flex-wrap: wrap; }
+}
+
+/* ---------- 上方 UI：仿 Jared 影視記錄分享（膠囊分頁、黃色重點、圓角篩選面板） ---------- */
+.topbar { padding: 14px 22px 10px; gap: 22px; background: transparent; border-bottom: 0; }
+.brand-name { font-family: Georgia, "Noto Serif TC", "Songti TC", serif; font-size: 25px; font-weight: 800; letter-spacing: .5px; }
+.brand-stats { font-size: 12.5px; color: var(--muted); margin-top: 2px; font-weight: 400; }
+.views { border-radius: 999px; padding: 5px; gap: 4px; }
+.tab { border-radius: 999px; padding: 8px 20px; font-size: 15px; }
+.tab.active { background: #f2c14e; color: #1a1405; font-weight: 800; box-shadow: none; }
+.btn.primary { background: #f2c14e; color: #1a1405; border-color: #f2c14e; border-radius: 999px; font-weight: 800; padding: 8px 18px; }
+.filters { margin: 4px 18px 14px; padding: 16px 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; gap: 10px; }
+.filters input[type=search] { width: 300px; border-radius: 999px; padding: 9px 18px; background: var(--panel2); }
+.fdd-btn { border-radius: 999px; padding: 7px 16px; background: var(--panel2); min-height: 36px; font-size: 14.5px; }
+.fdd-btn.on { border-color: #f2c14e; color: #f2c14e; }
+.chip { border-radius: 999px; padding: 6px 16px; font-size: 14.5px; background: var(--panel2); }
+.chip.on { background: #f2c14e; border-color: #f2c14e; color: #1a1405; font-weight: 800; }
+.count { font-size: 14px; }
+.view-toolbar .btn.sm, .btn.sm { border-radius: 999px; padding: 5px 14px; }
+.btn.sm.primary { background: #f2c14e; color: #1a1405; border-color: #f2c14e; }
+
+/* ---------- 海報牆 ---------- */
+.poster-toolbar { justify-content: space-between; padding: 4px 22px 10px; }
+.poster-count { color: var(--muted); font-size: 15px; }
+.poster-tools { display: inline-flex; align-items: center; gap: 10px; }
+.poster-range { accent-color: #f2c14e; }
+.poster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--cw, 190px), 100%), 1fr)); gap: 26px 18px; padding: 0 22px 26px; align-items: start; }
+.poster-card { cursor: pointer; }
+.poster-card .cover.poster { border-radius: 12px; }
+.poster-card:hover .cover { outline: 2px solid #f2c14e; outline-offset: 2px; }
+.poster-tiers { position: absolute; top: 7px; left: 7px; z-index: 2; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.poster-tier { display: inline-flex; align-items: center; gap: 4px; background: rgba(8,10,18,.72); border-radius: 999px; padding: 2px 7px 2px 3px; backdrop-filter: blur(3px); }
+.poster-card .imdb-badge { top: 7px; right: 7px; background: rgba(8,10,18,.72); color: #f5c518; font-size: 13.5px; padding: 3px 8px; }
+.poster-card .imdb-badge b { background: transparent; color: #f5c518; padding: 0; font-size: 12px; }
+.poster-status { position: absolute; left: 7px; bottom: 7px; z-index: 2; background: rgba(8,10,18,.78); color: #fff; font-size: 12.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
+.poster-title { font-family: Georgia, "Noto Serif TC", "Songti TC", serif; font-size: 17.5px; font-weight: 700; margin-top: 10px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.poster-meta { display: inline-block; margin-top: 6px; background: var(--panel2); color: var(--muted); font-size: 13px; padding: 3px 12px; border-radius: 999px; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  .topbar { padding: 10px 12px 6px; gap: 10px; }
+  .brand-name { font-size: 20px; }
+  .tab { padding: 6px 13px; font-size: 14px; }
+  .filters { margin: 4px 10px 10px; padding: 12px 14px; }
+  .filters input[type=search] { width: 100%; }
+  .poster-grid { padding: 0 12px 20px; gap: 20px 12px; }
 }

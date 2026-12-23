@@ -112,6 +112,7 @@ const VIEWS = GAME ? [
   { key: 'timeline', label: '回憶錄' },
 ] : [
   { key: 'gallery', label: '首頁' },
+  { key: 'poster', label: '海報牆' },
   { key: 'board', label: '想看清單' },
   { key: 'tier', label: 'Tier List' },
   { key: 'timeline', label: '回憶錄' },
@@ -151,14 +152,15 @@ const LOCAL_MODE = params.has('local');
 const READONLY = params.has('readonly') || (!LOCAL_MODE && !cfg.token);
 
 // ---- 檢視設定（排序、顯示欄位）：這台裝置的自訂 > 共用預設（存在資料檔，所有人含唯讀訪客）> 內建 ----
-const VIEW_NAMES = GAME ? { table: '表格', board: '看板', gallery: '封面牆', timeline: '回憶錄' } : { table: '表格', board: '想看清單', gallery: '首頁', timeline: '回憶錄' };
+const VIEW_NAMES = GAME ? { table: '表格', board: '看板', gallery: '封面牆', timeline: '回憶錄' } : { table: '表格', board: '想看清單', gallery: '首頁', poster: '海報牆', timeline: '回憶錄' };
 const BUILTIN_VIEW = {
   table: { sort: [{ key: 'updatedAt', dir: -1 }], hidden: DEFAULT_HIDDEN, colW: {} },
   board: { sort: [{ key: 'updatedAt', dir: -1 }], fields: DEFAULT_CARD_FIELDS.board },
   gallery: { sort: [{ key: 'updatedAt', dir: -1 }], fields: DEFAULT_CARD_FIELDS.gallery, cardW: 160, layout: 'v' },
+  poster: { sort: [{ key: 'endDate', dir: -1 }], cardW: 190 },
   timeline: { fields: DEFAULT_CARD_FIELDS.timeline },
   // 網頁外觀：theme 主題、accent 重點色（空白 = 用主題自己的）
-  site: { theme: 'auto', accent: '' },
+  site: { theme: 'navy', accent: '' },
   // 卡片背景：看板、封面牆、回憶錄共用。sat 鮮豔度%、bri 明度%、tr 透明度%、blur 模糊 px
   card: { bg: {
     mode: 'tint',
@@ -785,7 +787,9 @@ function render() {
   setTiers(common().tiers);
   applyTheme();
   const title = common().siteTitle || 'Our Media List';
-  $('#brandText').textContent = title; document.title = GAME ? `遊戲｜${title}` : title;
+  $('#brandText').textContent = title;
+  const bs = $('#brandStats');
+  if (bs) bs.textContent = GAME ? '' : `已看完 ${store.items.filter(i => isDone(i.status)).length} 部 ・ 觀看中 ${store.items.filter(i => i.status === aliasOf('status', DOING)).length} 部`; document.title = GAME ? `遊戲｜${title}` : title;
   const m = me();
   if (READONLY || GAME) $('#btnMe').hidden = true;
   else put($('#btnMe'), m ? [avatar(person(m), 'xs'), person(m).name, blindOn() ? ' 🔒' : ''] : '我是誰？');
@@ -829,7 +833,7 @@ function renderMain() {
   const main = $('#main');
   main.className = 'view-' + ui.view;
   applyCardBg();
-  const fn = { table: renderTable, board: renderBoard, gallery: renderGallery, tier: renderTier, timeline: renderTimeline }[ui.view] || renderTable;
+  const fn = { table: renderTable, board: renderBoard, gallery: renderGallery, poster: renderPoster, tier: renderTier, timeline: renderTimeline }[ui.view] || renderTable;
   // 看板重畫後（改狀態、在抽屜編輯）停在原本的捲動位置
   const old = main.querySelector('.board');
   const pos = old && ui.view === 'board' ? { by: old.dataset.by, top: old.scrollTop, left: new Map([...old.children].map(r => [r.dataset.group, r.querySelector('.bcards').scrollLeft])), seen: boardSeen(old) } : null;
@@ -1255,6 +1259,42 @@ function renderGallery() {
     h('div', { class: 'gmeta' }, h('div', { class: titleCls(it.title), title: it.title }, it.title),
       cardBody(it, GAME ? keys : keys.filter(k => k !== 'xuScore' && k !== 'zhuScore'))))));
   return h('div', { class: 'gallery-view' }, h('div', { class: 'view-toolbar' }, sortBtn('gallery'), fieldsBtn('gallery'), cardBgBtn(), h('span', { class: 'sep' }), galleryControls(() => {})), grid, list.length ? null : h('div', { class: 'empty' }, '沒有符合的' + T.thing));
+}
+
+
+// ----- 海報牆（仿 Jared 影視記錄分享的版面） -----
+function renderPoster() {
+  const list = sorted(filtered(), curSort('poster'));
+  const cw = Math.max(130, Math.min(300, Number(viewOpt('poster', 'cardW')) || 190));
+  const out = h('span', { class: 'muted gw-out' }, cw + 'px');
+  const range = h('input', {
+    type: 'range', min: 130, max: 300, step: 10, value: cw, class: 'gw-range poster-range', title: '卡片寬度',
+    oninput: e => { document.querySelectorAll('.poster-grid').forEach(g => g.style.setProperty('--cw', e.target.value + 'px')); out.textContent = e.target.value + 'px'; },
+    onchange: e => setViewLocal('poster', 'cardW', Number(e.target.value)),
+  });
+  const tierChips = it => {
+    const rows = people().map(p => {
+      const sc = it[p.key + 'Score'];
+      if (!isNum(sc)) return null;
+      if (isHidden(it, p.key)) return h('span', { class: 'poster-tier locked-badge', title: `你還沒評分，先隱藏${p.name}的評分` }, avatar(p, 'xs'), '🔒');
+      return h('span', { class: 'poster-tier', title: `${p.name} ${sc}` }, avatar(p, 'xs'), tierBadge(sc));
+    }).filter(Boolean);
+    return rows.length ? h('div', { class: 'poster-tiers' }, rows) : null;
+  };
+  const grid = h('div', { class: 'poster-grid', style: { '--cw': cw + 'px' } }, list.map(it => {
+    const date = endOf(it) || startOf(it);
+    const meta = [it.category, date ? slashDate(date) : ''].filter(Boolean).join(' ・ ');
+    return h('div', { class: 'poster-card', onclick: () => openDrawer(it.id) },
+      h('div', { class: 'poster-wrap' }, coverEl(it, 'poster'), tierChips(it), imdbBadge(it),
+        it.status && !isDone(it.status) ? h('span', { class: 'poster-status' }, it.status) : null),
+      h('div', { class: 'poster-title', title: it.title }, it.title),
+      meta ? h('span', { class: 'poster-meta' }, meta) : null);
+  }));
+  return h('div', { class: 'poster-view' },
+    h('div', { class: 'view-toolbar poster-toolbar' },
+      h('span', { class: 'poster-count' }, `全部 ${list.length} ${T.unit}`),
+      h('span', { class: 'poster-tools' }, sortBtn('poster'), h('span', { class: 'muted' }, '卡片寬度'), range, out)),
+    grid, list.length ? null : h('div', { class: 'empty' }, '沒有符合的' + T.thing));
 }
 
 // ----- Tier List -----
