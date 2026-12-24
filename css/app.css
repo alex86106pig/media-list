@@ -895,3 +895,8 @@ label.steam-row { align-items: center; justify-content: flex-start; }
   .view-toolbar .sep { display: none; }
   .tier-label b { font-size: 20px; }
 }
+
+@media (max-width: 760px) {
+  .mem-scores { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
+  .mem-head { row-gap: 6px; }
+}
