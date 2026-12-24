@@ -915,3 +915,34 @@ label.steam-row { align-items: center; justify-content: flex-start; }
 .mem-scores { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
 .bcard { flex: 0 0 min(var(--bw, 220px), 72vw); }
 @media (max-width: 760px) { .bcard { flex-basis: min(var(--bw, 220px), 62vw); } }
+
+/* 手機看板整頁捲動 */
+@media (max-width: 760px) {
+  .board { overflow: visible; flex: none; }
+  .board-view { height: auto; }
+}
+/* 抽屜樣式 C：Gallery 風格——圓角大海報置中、標題在下、資訊膠囊、玻璃評分卡 */
+.drawer.style-c { width: min(var(--drawer-w, 700px), 100vw); }
+.drawer.style-c .drawer-head { align-items: flex-start; padding: 18px 20px 8px; border-bottom: 0; }
+.drawer.style-c .title-input { font-family: Georgia, 'Noto Serif TC', serif; font-size: 30px; font-weight: 800; }
+.drawer.style-c .drawer-body { padding: 12px 20px 22px; gap: 16px; }
+.drawer.style-c .drawer-hero { display: flex; flex-direction: column; align-items: center; background: transparent; }
+.drawer.style-c .cover.hero-cover { position: relative; inset: auto; width: min(320px, 82%); aspect-ratio: 2/3; height: auto; border-radius: 20px; overflow: hidden; box-shadow: 0 18px 44px rgba(0,0,0,.5); }
+.drawer.style-c .cover.hero-cover img { object-fit: cover; width: 100%; height: 100%; }
+.drawer.style-c .hero-shade { display: none; }
+.drawer.style-c .hero-text { position: static; text-align: center; padding: 16px 8px 0; }
+.drawer.style-c .hero-title { font-family: Georgia, 'Noto Serif TC', serif; font-size: 32px; font-weight: 800; color: var(--text); text-shadow: none; }
+.drawer.style-c .hero-meta { justify-content: center; color: var(--muted); }
+.drawer.style-c .drawer-body > .cover-edit { display: none; }
+.drawer.style-c .field { background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 8px 12px; }
+.drawer.style-c .field input, .drawer.style-c .field select, .drawer.style-c .field textarea { background: transparent; border: 0; width: 100%; }
+.drawer.style-c .person { border: 1px solid var(--line); border-radius: 18px; padding: 14px; background: color-mix(in srgb, var(--panel2) 72%, transparent); }
+.drawer.style-c .themes-sec { border-radius: 999px; padding: 10px 18px; }
+@media (max-width: 760px) {
+  .drawer.style-c { width: 100dvw; max-width: 100dvw; }
+  .drawer.style-c .drawer-body { padding: 10px 14px 96px; }
+  .drawer.style-c .drawer-body > * { order: 0; }
+  .drawer.style-c .hero-title { font-size: 27px; }
+  .drawer.style-c .scores-sec { grid-template-columns: minmax(0, 1fr); }
+  .drawer.style-c .themes-sec { border-radius: 18px; }
+}

@@ -1450,11 +1450,11 @@ function redrawLater(ms) { clearTimeout(redrawTimer); redrawTimer = setTimeout((
 
 
 // 抽屜樣式：orig 原本、a 經典海報欄、b 沉浸式橫幅；手動切換，記在這台裝置
-const drawerStyle = () => ['orig', 'a', 'b'].includes(LS.get('drawerStyle', 'a')) ? LS.get('drawerStyle', 'a') : 'a';
+const drawerStyle = () => ['orig', 'a', 'b', 'c'].includes(LS.get('drawerStyle', 'a')) ? LS.get('drawerStyle', 'a') : 'a';
 function styleSwitch() {
   const cur = drawerStyle();
   return h('div', { class: 'style-switch', title: '抽屜樣式' },
-    [['orig', '原本'], ['a', 'A'], ['b', 'B']].map(([k, l]) => h('button', {
+    [['a', 'A'], ['b', 'B'], ['c', 'C'], ['orig', 'D']].map(([k, l]) => h('button', {
       type: 'button', class: cur === k ? 'on' : '',
       onclick: () => { LS.set('drawerStyle', k); refreshDrawer(); },
     }, l)));
