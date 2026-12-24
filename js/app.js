@@ -832,7 +832,7 @@ function boardSeen(board) {
 let _prevView = null;
 function renderMain() {
   const main = $('#main');
-  if (_prevView && _prevView !== ui.view) { window.scrollTo(0, 0); main.scrollTop = 0; }   // 切分頁回到頂部
+  if (_prevView && _prevView !== ui.view) { const toTop = () => { window.scrollTo(0, 0); main.scrollTop = 0; }; toTop(); requestAnimationFrame(toTop); }   // 切分頁回到頂部
   _prevView = ui.view;
   main.className = 'view-' + ui.view;
   applyCardBg();
