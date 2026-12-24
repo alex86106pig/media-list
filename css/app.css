@@ -850,3 +850,15 @@ label.steam-row { align-items: center; justify-content: flex-start; }
   .drawer .row { flex-wrap: wrap; }
   .drawer .row > input { flex: 1 1 120px; }
 }
+
+/* B 橫幅改版：海報完整顯示在上、標題在海報下方，不再疊圖淡出 */
+.drawer.style-b .drawer-hero { height: auto; display: flex; flex-direction: column; }
+.drawer.style-b .cover.hero-cover { position: relative; inset: auto; height: min(52dvh, 460px); flex: none; }
+.drawer.style-b .hero-shade { display: none; }
+.drawer.style-b .hero-text { position: static; padding: 14px 20px 2px; }
+.drawer.style-b .hero-title { color: var(--text); text-shadow: none; }
+.drawer.style-b .hero-meta { color: var(--muted); }
+@media (max-width: 760px) {
+  .drawer.style-b .cover.hero-cover { height: min(48dvh, 400px); }
+  .drawer.style-b .hero-text { padding: 12px 14px 0; }
+}
