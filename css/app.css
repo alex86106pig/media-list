@@ -951,3 +951,8 @@ label.steam-row { align-items: center; justify-content: flex-start; }
 .drawer.style-c .hero-status { position: static; }
 .drawer.style-c .drawer-body > .cover-edit { display: block; }
 .drawer.style-c .cover-edit .cover, .drawer.style-c .cover-edit .cover-actions { display: none; }
+
+/* Tier List 海報統一尺寸：固定 2:3 裁切，不再坑坑巴巴 */
+.tier-item .poster-wrap { aspect-ratio: 2 / 3; overflow: hidden; border-radius: 10px; }
+.tier-item .poster, .tier-item .poster img { width: 100%; height: 100%; }
+.tier-item .poster img { object-fit: cover; display: block; }
