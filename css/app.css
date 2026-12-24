@@ -834,3 +834,19 @@ label.steam-row { align-items: center; justify-content: flex-start; }
   .drawer.style-b .drawer-body > .grid2:not(.scores-sec) { grid-template-columns: 1fr 1fr; }
   .drawer.style-a .themes-sec, .drawer.style-b .themes-sec { border-radius: 18px; }
 }
+
+/* 抽屜響應式修正：手機全寬、禁止橫向捲動、B 海報完整顯示不裁切 */
+.drawer-body { overflow-x: hidden; }
+.drawer-body *, .drawer-head * { min-width: 0; }
+.drawer .field input, .drawer .field select, .drawer .field textarea { width: 100%; max-width: 100%; }
+.drawer.style-b .cover.hero-cover img { object-fit: contain; }
+.drawer.style-b .drawer-hero { background: var(--panel2); }
+@media (max-width: 760px) {
+  .drawer, .drawer.style-a, .drawer.style-b { width: 100dvw; max-width: 100dvw; }
+  .drawer-body { width: 100%; }
+  .drawer .grid2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .drawer .scores-sec { grid-template-columns: minmax(0, 1fr); }
+  .drawer.style-b .drawer-hero { height: min(52dvh, 420px); }
+  .drawer .row { flex-wrap: wrap; }
+  .drawer .row > input { flex: 1 1 120px; }
+}
