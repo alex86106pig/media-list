@@ -956,3 +956,6 @@ label.steam-row { align-items: center; justify-content: flex-start; }
 .tier-item .poster-wrap { aspect-ratio: 2 / 3; overflow: hidden; border-radius: 10px; }
 .tier-item .poster, .tier-item .poster img { width: 100%; height: 100%; }
 .tier-item .poster img { object-fit: cover; display: block; }
+
+.tier-item { flex: 0 0 min(var(--tw, 170px), 62vw); }
+.tier-item .cover.poster { width: 100%; aspect-ratio: 2 / 3; }
