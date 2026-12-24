@@ -946,3 +946,8 @@ label.steam-row { align-items: center; justify-content: flex-start; }
   .drawer.style-c .scores-sec { grid-template-columns: minmax(0, 1fr); }
   .drawer.style-c .themes-sec { border-radius: 18px; }
 }
+
+.drawer.style-c .hero-meta .imdb-badge { position: static; background: #f5c518; color: #000; }
+.drawer.style-c .hero-status { position: static; }
+.drawer.style-c .drawer-body > .cover-edit { display: block; }
+.drawer.style-c .cover-edit .cover, .drawer.style-c .cover-edit .cover-actions { display: none; }

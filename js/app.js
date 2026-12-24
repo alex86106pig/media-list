@@ -1686,7 +1686,7 @@ function drawerGrip(d) {
 }
 
 function mountDrawer(d, it, ...parts) {
-  d.classList.remove('style-orig', 'style-a', 'style-b');
+  d.classList.remove('style-orig', 'style-a', 'style-b', 'style-c');
   d.classList.add('style-' + drawerStyle());
   const grip = drawerGrip(d);
   // 同一部作品重畫時留在原本的捲動位置
