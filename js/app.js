@@ -135,10 +135,12 @@ function loadFilter() {
 }
 // 影視頁改版後第一次進來先落在首頁（之後切換分頁照樣記住）
 if (!GAME && !LS.get('homeViewMigrated', false)) { LS.set('view', 'gallery'); LS.set('homeViewMigrated', true); }
+// Tier List 預設兩人平均（一次性遷移，之後記住裝置上次選擇）
+if (!GAME && !LS.get('tierAvgMigrated')) { LS.set('tierPerson', 'avg'); LS.set('tierAvgMigrated', 1); }
 const ui = {
   view: LS.get('view', GAME ? 'table' : 'gallery'),
   filter: loadFilter(),
-  tierPerson: LS.get('tierPerson', 'xu'),
+  tierPerson: LS.get('tierPerson', 'avg'),
   tierScope: LS.get('tierScope', 'all'),
   boardGroup: LS.get('boardGroup', 'status'),
   editingId: null,
@@ -751,7 +753,7 @@ function renderFilters() {
   };
   if (!renderFilters.bound) { renderFilters.bound = true; document.addEventListener('click', () => { if (document.querySelector('.fdd-panel:not([hidden])')) renderFilters(); }); }
   const search = h('input', {
-    id: 'fSearch', type: 'search', placeholder: `搜尋名稱、簡評、${LIST_NAMES.tags}（/）`, value: f.q,
+    id: 'fSearch', type: 'search', placeholder: '搜尋名稱、簡評、標籤', value: f.q,
     oninput: debounce(e => { f.q = e.target.value; LS.set('filter', f); renderMain(); updateCount(); }, 150),
   });
   const any = f.q || MULTI_FILTERS.some(k => f[k].length) || f.todo;
@@ -827,8 +829,11 @@ function boardSeen(board) {
   }
   return out;
 }
+let _prevView = null;
 function renderMain() {
   const main = $('#main');
+  if (_prevView && _prevView !== ui.view) window.scrollTo(0, 0);   // 切分頁回到頂部
+  _prevView = ui.view;
   main.className = 'view-' + ui.view;
   applyCardBg();
   const fn = { table: renderTable, board: renderBoard, gallery: renderGallery, tier: renderTier, timeline: renderTimeline }[ui.view] || renderTable;
