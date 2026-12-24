@@ -812,3 +812,25 @@ label.steam-row { align-items: center; justify-content: flex-start; }
   .filters.open .fmore .fdd-btn, .filters.open .fmore .chip { width: 100%; justify-content: center; }
   .filters.open .fmore .todo { grid-column: 1 / -1; }
 }
+
+/* 手機抽屜整理：三種樣式各自排好，不互相干擾 */
+@media (max-width: 760px) {
+  .drawer-head { flex-wrap: wrap; align-items: center; }
+  .drawer-head .title-input { flex: 1 1 100%; min-width: 0; }
+  .style-switch { margin-right: auto; }
+  .drawer.style-a .drawer-body > *, .drawer.style-b .drawer-body > * { order: 0; }
+  /* A：封面與操作按鈕一列，欄位兩欄，評分上下排 */
+  .drawer.style-a .drawer-body { display: flex; flex-direction: column; padding: 10px 14px 20px; gap: 12px; }
+  .drawer.style-a .drawer-body > .cover-edit { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 12px; align-items: start; }
+  .drawer.style-a .cover-actions { align-items: stretch; }
+  .drawer.style-a .cover-actions .btn { width: 100%; }
+  .drawer.style-a .drawer-body > .grid2:not(.scores-sec) { grid-template-columns: 1fr 1fr; }
+  .drawer.style-a .scores-sec, .drawer.style-b .scores-sec { grid-template-columns: 1fr; }
+  /* B：橫幅在最上面，欄位兩欄 */
+  .drawer.style-b .drawer-body { padding: 0 14px 20px; gap: 12px; }
+  .drawer.style-b .drawer-hero { height: 220px; margin: 0 -14px; }
+  .drawer.style-b .hero-title { font-size: 28px; }
+  .drawer.style-b .hero-text { left: 14px; right: 14px; }
+  .drawer.style-b .drawer-body > .grid2:not(.scores-sec) { grid-template-columns: 1fr 1fr; }
+  .drawer.style-a .themes-sec, .drawer.style-b .themes-sec { border-radius: 18px; }
+}
