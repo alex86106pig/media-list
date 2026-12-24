@@ -900,3 +900,12 @@ label.steam-row { align-items: center; justify-content: flex-start; }
   .mem-scores { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
   .mem-head { row-gap: 6px; }
 }
+
+/* 卡片大小滑桿變數（各分頁） */
+.bcard { flex-basis: min(var(--bw, 220px), 72vw); }
+.tier-item { width: min(var(--tw, 170px), 62vw); }
+.month-items { grid-template-columns: repeat(auto-fill, minmax(min(var(--mw, 440px), 100%), 1fr)); }
+@media (max-width: 760px) {
+  .bcard { flex-basis: min(var(--bw, 220px), 62vw); }
+  .gw-range { width: 110px; }
+}

@@ -1160,11 +1160,26 @@ function openCardBg() {
   openModal('卡片背景', body);
 }
 
+// 卡片大小滑桿（各分頁共用）：拖曳即時改 CSS 變數，放開存裝置偏好
+function sizeControl(view, mn, mx, def, varName, selector) {
+  const w = Math.max(mn, Math.min(mx, Number(LS.get('cardW.' + view)) || def));
+  const out = h('span', { class: 'muted gw-out' }, w + 'px');
+  const range = h('input', { type: 'range', min: mn, max: mx, step: 10, value: w, class: 'gw-range', title: '卡片大小',
+    oninput: e => { document.querySelectorAll(selector).forEach(g => g.style.setProperty(varName, e.target.value + 'px')); out.textContent = e.target.value + 'px'; },
+    onchange: e => LS.set('cardW.' + view, Number(e.target.value)) });
+  return h('span', { class: 'gw' }, h('span', { class: 'muted' }, '卡片大小'), range, out);
+}
+const cardW = (view, def) => Number(LS.get('cardW.' + view)) || def;
+
 // ----- 看板（拖曳換狀態） -----
 const boardClosed = new Set(LS.get('boardClosed', []));   // 收合成一列的分組；預設全部展開
 function renderBoard() {
   const group = ui.boardGroup;
-  const groups = opts(group);
+  const STATUS_ORDER = ['觀看中', '超想看', '想看', '想推坑', '考慮中', '已觀看'];
+  const savedOrder = LS.get('boardOrder', null);
+  const groups = group === 'status'
+    ? [...(Array.isArray(savedOrder) && savedOrder.length ? savedOrder : STATUS_ORDER), ...opts(group)].filter((g, i, a) => opts(group).includes(g) && a.indexOf(g) === i)
+    : opts(group);
   const list = sorted(filtered(), curSort('board'));
   const keys = cardFields('board');
   const dropTo = (el, g) => {
@@ -1211,9 +1226,9 @@ function renderBoard() {
       class: 'btn sm ' + (group === k ? 'primary' : 'ghost'),
       onclick: () => { ui.boardGroup = k; LS.set('boardGroup', k); renderMain(); },
     }, LIST_NAMES[k])),
-    h('span', { class: 'sep' }), sortBtn('board'), fieldsBtn('board'), cardBgBtn(),
+    h('span', { class: 'sep' }), sortBtn('board'), fieldsBtn('board'), cardBgBtn(), sizeControl('board', 140, 320, 220, '--bw', '.board'),
     READONLY ? null : h('span', { class: 'hint' }, isMobile() ? '用卡片下方的選單換分組' : '拖曳卡片可直接改分組'));
-  return h('div', { class: 'board-view' }, toolbar, list.length ? h('div', { class: 'board', dataset: { by: group } }, rows) : h('div', { class: 'empty' }, '沒有符合的' + T.thing), dropBar);
+  return h('div', { class: 'board-view' }, toolbar, list.length ? h('div', { class: 'board', dataset: { by: group }, style: { '--bw': cardW('board', 220) + 'px' } }, rows) : h('div', { class: 'empty' }, '沒有符合的' + T.thing), dropBar);
 }
 
 function boardCard(it, keys, group) {
@@ -1284,7 +1299,7 @@ function renderTier() {
     h('button', { class: 'btn sm person-btn ' + (isAvg ? 'primary' : 'ghost'), onclick: () => { ui.tierPerson = 'avg'; LS.set('tierPerson', 'avg'); renderMain(); } }, people().map(pp => avatar(pp, 'xs')), '兩人平均'),
     h('span', { class: 'sep' }),
     [['all', '全部'], ['series', '影集・動畫'], ['movie', '電影']].map(([k, l]) => h('button', { class: 'btn sm ' + (scope === k ? 'primary' : 'ghost'), onclick: () => { ui.tierScope = k; LS.set('tierScope', k); renderMain(); } }, l))],
-    h('span', { class: 'hint' }, `分級：${rule}（可在設定修改）`));
+    sizeControl('tier', 110, 230, 170, '--tw', '.tier-view'), h('span', { class: 'hint' }, `分級：${rule}`));
   const rows = tiers.map(t => {
     const items = rated.filter(it => tierOf(val(it)) === t);
     return h('div', { class: 'tier-row' },
@@ -1297,7 +1312,7 @@ function renderTier() {
   const hiddenNote = hiddenCount ? h('div', { class: 'note-box lock-note' },
     `🔒 還有 ${hiddenCount} 部${isAvg ? '對方' : pname(p)}評過、但你（${pname(me())}）還沒評分的作品，先不顯示。`,
     h('button', { class: 'btn ghost sm', onclick: () => { ui.filter.todo = true; LS.set('filter', ui.filter); render(); } }, '去補評分')) : null;
-  return h('div', { class: 'tier-view' }, toolbar, hiddenNote, h('div', { class: 'tiers' }, rows),
+  return h('div', { class: 'tier-view', style: { '--tw': cardW('tier', 170) + 'px' } }, toolbar, hiddenNote, h('div', { class: 'tiers' }, rows),
     unrated.length ? h('div', { class: 'unrated' }, h('b', {}, isAvg ? `只有一人評分，還不能算平均（${unrated.length}）：` : `${GAME ? '玩過但' : `已${T.done}但${pname(p)}`}還沒評分（${unrated.length}）：`),
       unrated.map(it => h('button', { class: 'chip', onclick: () => openDrawer(it.id) }, it.title, isAvg ? h('span', { class: 'muted' }, ` 缺${pname(PERSON_KEYS.find(k => !isNum(it[k + 'Score'])))}`) : null))) : null);
 }
@@ -1338,7 +1353,7 @@ function renderTimeline() {
             h('div', { class: 'gsub' }, endOf(it).slice(5).replace('-', '/'), !startOf(it) || startOf(it) === endOf(it) ? '' : GAME ? `（第一次 ${startOf(it).replaceAll('-', '/')}）` : `（${it.startDate.slice(5).replace('-', '/')} 開始）`),
             cardBody(it, GAME ? keys : keys.filter(k => k !== 'xuScore' && k !== 'zhuScore')))))))));
   });
-  return h('div', { class: 'timeline-view' }, h('div', { class: 'view-toolbar flush' }, fieldsBtn('timeline'), cardBgBtn()), years.length ? years : h('div', { class: 'empty' }, GAME ? '還沒有「最近一次遊玩」的日期。Steam 遊戲可以在 ⚙ 設定打開「遊玩日期」自動抓。' : `還沒有填「${T.end}」的${T.thing}`));
+  return h('div', { class: 'timeline-view', style: { '--mw': cardW('timeline', 440) + 'px' } }, h('div', { class: 'view-toolbar flush' }, fieldsBtn('timeline'), cardBgBtn(), sizeControl('timeline', 300, 640, 440, '--mw', '.timeline-view')), years.length ? years : h('div', { class: 'empty' }, GAME ? '還沒有「最近一次遊玩」的日期。Steam 遊戲可以在 ⚙ 設定打開「遊玩日期」自動抓。' : `還沒有填「${T.end}」的${T.thing}`));
 }
 
 // ---------------- 新增 / 狀態變更 ----------------
