@@ -492,7 +492,7 @@ function initPullRefresh() {
   let start = null, pull = 0, active = false, busy = false;
   const show = (px, ready) => { ind.style.transform = `translate(-50%, ${px - 48}px)`; ind.firstChild.style.transform = `rotate(${px * 3}deg)`; ind.classList.toggle('ready', ready); };
   const hide = () => { ind.classList.remove('drag', 'busy', 'ready'); ind.style.transform = ''; };
-  const atTop = el => { for (; el && el !== document.body; el = el.parentElement) if (el.scrollTop > 0) return false; return true; };
+  const atTop = el => { if (window.scrollY > 0 || document.documentElement.scrollTop > 0) return false; for (; el && el !== document.body; el = el.parentElement) if (el.scrollTop > 0) return false; return true; };
   document.addEventListener('touchstart', e => {
     start = null; active = false; pull = 0;
     if (busy || !store || e.touches.length !== 1 || layerCount()) return;
