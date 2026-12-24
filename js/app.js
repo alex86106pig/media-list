@@ -1175,7 +1175,7 @@ const cardW = (view, def) => Number(LS.get('cardW.' + view)) || def;
 const boardClosed = new Set(LS.get('boardClosed', []));   // 收合成一列的分組；預設全部展開
 function renderBoard() {
   const group = ui.boardGroup;
-  const STATUS_ORDER = ['觀看中', '超想看', '想看', '想推坑', '考慮中', '已觀看'];
+  const STATUS_ORDER = ['觀看中', '超想看', '想看', '想推坑', '考慮看', '棄坑中', '已看完'];
   const savedOrder = LS.get('boardOrder', null);
   const groups = group === 'status'
     ? [...(Array.isArray(savedOrder) && savedOrder.length ? savedOrder : STATUS_ORDER), ...opts(group)].filter((g, i, a) => opts(group).includes(g) && a.indexOf(g) === i)
@@ -1353,7 +1353,7 @@ function renderTimeline() {
             h('div', { class: 'gsub' }, endOf(it).slice(5).replace('-', '/'), !startOf(it) || startOf(it) === endOf(it) ? '' : GAME ? `（第一次 ${startOf(it).replaceAll('-', '/')}）` : `（${it.startDate.slice(5).replace('-', '/')} 開始）`),
             cardBody(it, GAME ? keys : keys.filter(k => k !== 'xuScore' && k !== 'zhuScore')))))))));
   });
-  return h('div', { class: 'timeline-view', style: { '--mw': cardW('timeline', 440) + 'px' } }, h('div', { class: 'view-toolbar flush' }, fieldsBtn('timeline'), cardBgBtn(), sizeControl('timeline', 300, 640, 440, '--mw', '.timeline-view')), years.length ? years : h('div', { class: 'empty' }, GAME ? '還沒有「最近一次遊玩」的日期。Steam 遊戲可以在 ⚙ 設定打開「遊玩日期」自動抓。' : `還沒有填「${T.end}」的${T.thing}`));
+  return h('div', { class: 'timeline-view', style: { '--mw': cardW('timeline', 440) + 'px' } }, h('div', { class: 'view-toolbar flush' }, fieldsBtn('timeline'), cardBgBtn(), sizeControl('timeline', 360, 640, 440, '--mw', '.timeline-view')), years.length ? years : h('div', { class: 'empty' }, GAME ? '還沒有「最近一次遊玩」的日期。Steam 遊戲可以在 ⚙ 設定打開「遊玩日期」自動抓。' : `還沒有填「${T.end}」的${T.thing}`));
 }
 
 // ---------------- 新增 / 狀態變更 ----------------

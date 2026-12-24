@@ -909,3 +909,9 @@ label.steam-row { align-items: center; justify-content: flex-start; }
   .bcard { flex-basis: min(var(--bw, 220px), 62vw); }
   .gw-range { width: 110px; }
 }
+
+.bcard { width: min(var(--bw, 220px), 72vw); min-width: 0; }
+.mem-head { flex-wrap: wrap; row-gap: 6px; }
+.mem-scores { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
+.bcard { flex: 0 0 min(var(--bw, 220px), 72vw); }
+@media (max-width: 760px) { .bcard { flex-basis: min(var(--bw, 220px), 62vw); } }
