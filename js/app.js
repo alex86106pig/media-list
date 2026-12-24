@@ -225,16 +225,16 @@ const avatar = (p, size = 'sm') => imgEl(p.avatar, 'avatar ' + size, p.name.slic
 // 防偷看：自己還沒評分的作品，先遮住對方的評分與簡評（只是畫面遮罩，不是加密）
 const me = () => { if (READONLY) return null; const m = LS.get('me', null); return PERSON_KEYS.includes(m) ? m : null; };
 const blindOn = () => !!me() && !LS.get('blindOff', false);
-const peekSet = new Set(LS.get('peek', []));
+const peekSet = new Set(LS.get('peek2', []));   // 偷看紀錄以「身分:作品」分開存，換身分不沿用
 function isHidden(it, key) {
   if (ui.draft && it.id === ui.draft.id) return false;   // 正在新增的作品是自己填的，不用遮
   if (!blindOn() || key === me()) return false;
   if (isNum(it[me() + 'Score'])) return false;
-  return !peekSet.has(it.id);
+  return !peekSet.has(me() + ':' + it.id);
 }
 // 待評分：我還沒評，且已看完或對方已經評了
 const isTodo = it => { const m = me(); if (!m || isNum(it[m + 'Score'])) return false; return canRate(it.status) || PERSON_KEYS.some(k => k !== m && isNum(it[k + 'Score'])); };
-function peek(id) { peekSet.add(id); LS.set('peek', [...peekSet]); }
+function peek(id) { peekSet.add(me() + ':' + id); LS.set('peek2', [...peekSet]); }
 const ownerOf = k => PERSON_KEYS.find(p => k.startsWith(p));
 const orderedPeople = () => { const m = me(); return m ? [person(m), ...people().filter(p => p.key !== m)] : people(); };
 const lockTag = (p, text = '已評') => h('span', { class: 'locked', title: `你還沒評分，先隱藏${p.name}的評分與簡評` }, avatar(p, 'xs'), '🔒 ' + text);
@@ -2367,7 +2367,8 @@ function openSetup(reason) {
 
 // ---------------- 我是誰 / 防偷看 ----------------
 function openWhoAmI(first) {
-  const blind = h('input', { type: 'checkbox', checked: !LS.get('blindOff', false) });
+  const blind = h('input', { type: 'checkbox', checked: !LS.get('blindOff', false),
+    onchange: () => { LS.set('blindOff', !blind.checked); render(); if (ui.editingId) refreshDrawer(); } });
   const choose = key => {
     LS.set('me', key || 'none');
     LS.set('blindOff', !blind.checked);
@@ -2382,7 +2383,7 @@ function openWhoAmI(first) {
     h('div', { class: 'row end' },
       h('button', { class: 'btn ghost sm', onclick: () => choose(null) }, '不指定（全部顯示）'),
       me() ? h('button', { class: 'btn primary sm', onclick: () => choose(me()) }, '儲存') : null,
-      peekSet.size ? h('button', { class: 'btn ghost sm', onclick: () => { peekSet.clear(); LS.set('peek', []); closeModal(); render(); toast('已重新隱藏偷看過的作品'); } }, `重新隱藏已偷看的（${peekSet.size}）`) : null)));
+      peekSet.size ? h('button', { class: 'btn ghost sm', onclick: () => { peekSet.clear(); LS.set('peek2', []); closeModal(); render(); toast('已重新隱藏偷看過的作品'); } }, `重新隱藏已偷看的（${peekSet.size}）`) : null)));
 }
 
 // ---------------- 設定 ----------------

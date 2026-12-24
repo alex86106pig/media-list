@@ -774,3 +774,21 @@ label.steam-row { align-items: center; justify-content: flex-start; }
   .drawer.style-b .drawer-body { padding: 12px 14px 18px; }
   .drawer.style-a .drawer-head, .drawer.style-b .drawer-head { padding: 14px 14px 6px; }
 }
+
+/* 封面徽章跟著卡片寬度縮放（容器查詢），小卡/手機不再互相遮住 */
+.poster-wrap { container-type: inline-size; }
+.poster-wrap .score-badges { top: 3.5cqw; left: 3.5cqw; gap: 2cqw; }
+.poster-wrap .score-badge {
+  font-size: clamp(9px, 7.2cqw, 14px); gap: .35em; padding: .22em .6em .22em .3em; border-radius: 999px;
+}
+.poster-wrap .score-badge .avatar.xs { width: 1.45em; height: 1.45em; }
+.poster-wrap .score-badge svg.ring { width: 2em; height: 2em; }
+.poster-wrap .score-badge .tier { font-size: .78em; min-width: 1.9em; padding: .1em .35em; }
+.poster-wrap .imdb-badge {
+  top: 3.5cqw; right: 3.5cqw; font-size: clamp(9px, 7.6cqw, 14px);
+  gap: .3em; padding: .22em .55em .22em .25em; border-radius: 999px;
+}
+.poster-wrap .imdb-badge b { font-size: .78em; padding: .08em .32em; }
+.poster-wrap .tier-score { top: 3.5cqw; left: 3.5cqw; font-size: clamp(9px, 7.2cqw, 14px); padding: .22em .5em; }
+.poster-wrap .tier-score svg.ring { width: 2.1em; height: 2.1em; }
+.poster-wrap .tier-score .tier { font-size: .78em; min-width: 1.9em; padding: .1em .35em; }
