@@ -882,3 +882,16 @@ label.steam-row { align-items: center; justify-content: flex-start; }
   .view-toolbar { flex-wrap: wrap; row-gap: 8px; }
   .drawer-body { padding-bottom: 96px; }
 }
+
+/* v2.7.1 手機捲動與回憶錄修正 */
+@media (max-width: 760px) {
+  body { height: auto; min-height: 100dvh; overflow-y: auto; }
+  main { overflow: visible; flex: none; }
+  .year-head { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  .year-head > * { white-space: nowrap; }
+  .mem-card .imdb-badge { right: 8px; }
+  .mem-head { flex-wrap: wrap; }
+  .mem-title { min-width: 140px; }
+  .view-toolbar .sep { display: none; }
+  .tier-label b { font-size: 20px; }
+}
